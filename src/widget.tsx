@@ -6,8 +6,29 @@ import extension from "../assets/capy-expressions.webp?url"
 import { config } from "./adapter"
 
 let mounted: HTMLElement | null = null
+let activeCleanup: (() => void) | null = null
+
+const EXCLUDED_PATHS = ["/pay", "/dev", "/ajx", "/studio-admin", "/oauth", "/login", "/admin"]
+function isExcludedLocation(): boolean {
+  const p = (typeof location !== "undefined" ? location.pathname : "/") || "/"
+  return EXCLUDED_PATHS.some(prefix => p === prefix || p.startsWith(`${prefix}/`))
+}
+
+export function destroyWidget() {
+  if (activeCleanup) {
+    activeCleanup()
+    activeCleanup = null
+  } else {
+    document.querySelectorAll("theloi-pet-widget").forEach(el => el.remove())
+    mounted = null
+  }
+}
 
 export function mount() {
+  if (isExcludedLocation()) {
+    destroyWidget()
+    return
+  }
   if (mounted || document.querySelector("theloi-pet-widget")) return
   // Never initialize inside speculative prerender until activation
   const doc = document as Document & { prerendering?: boolean }
@@ -46,11 +67,26 @@ export function mount() {
   const root = createRoot(container)
   root.render(<SupportBubbles />)
   mounted = host
-  return () => {
+  const cleanup = () => {
     root.unmount()
     host.remove()
     mounted = null
+    activeCleanup = null
   }
+  activeCleanup = cleanup
+  return cleanup
+}
+
+if (typeof window !== "undefined") {
+  const w = window as unknown as { TheLoiPetMount?: () => void; TheLoiPetDestroy?: () => void }
+  w.TheLoiPetMount = () => mount()
+  w.TheLoiPetDestroy = () => destroyWidget()
+  const syncPath = () => {
+    if (isExcludedLocation()) destroyWidget()
+  }
+  window.addEventListener("capybara:destroy", destroyWidget)
+  window.addEventListener("capybara:navigation", syncPath)
+  window.addEventListener("popstate", syncPath)
 }
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount, { once: true })

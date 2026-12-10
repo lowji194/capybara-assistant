@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+- Add transparent single-use SHA-256 Proof-of-Work session challenge (`X-TheLoi-Proof` via `/api/assistant/session`) inside `chatWorker.ts` and `adapter.ts` to protect AI endpoints against replay and external script automation.
+- Enforce strict in-flight lock (`inFlightRef`) and separate Stop button (`support-pet__stop`) so the Send button (`.support-pet__send`), quick suggestions, and Enter submit remain disabled while awaiting or streaming a reply.
+- Self-guard against excluded routes (`/dev/`, `/pay/`, `/studio-admin/`, etc.) directly inside `widget.tsx` with clean DOM/React teardown (`TheLoiPetDestroy` / `capybara:destroy`).
+
 ## 0.5.1
 - Synchronize Header Avatar Renderer and Main Pet Renderer onto a single shared Pet Engine timeline (`resolveSpriteRenderState` + unified tick in `SupportBubbles.tsx`), preserving exact animation state, frame index, sprite atlas, dizzy tilt, and look direction across open/close transitions.
 - Fix `.support-pet__avatar` CSS positioning & full-body aspect-ratio scaling (`46×50px`, centered `72×78px` sprite at `0.5` scale) so the full Capybara silhouette is centered without ear/feet clipping on desktop and mobile.

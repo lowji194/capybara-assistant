@@ -85,9 +85,10 @@
 .support-pet__composer { flex-shrink: 0; display: flex; gap: 8px; padding: 10px 12px; background: #ffffff; border-top: 1px solid #e2e8f0; }
 .support-pet__composer input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 11px; color: #0f172a; background: #f8fafc; font-size: 13px; outline: none; transition: border-color .16s ease; }
 .support-pet__composer input:focus { border-color: #0284c7; }
-.support-pet__composer button { width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 11px; color: #ffffff; background: linear-gradient(135deg, #2563eb, #0284c7); cursor: pointer; transition: opacity .15s ease, transform .14s ease; }
+.support-pet__composer button { width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 11px; color: #ffffff; background: linear-gradient(135deg, #2563eb, #0284c7); cursor: pointer; transition: opacity .15s ease, transform .14s ease; flex-shrink: 0; }
 .support-pet__composer button:hover:not(:disabled) { transform: translateY(-1px); }
-.support-pet__composer button:disabled { opacity: .45; cursor: not-allowed; }
+.support-pet__composer button:disabled { opacity: .42; cursor: not-allowed; }
+.support-pet__composer button.support-pet__stop { background: linear-gradient(135deg, #ef4444, #dc2626); }
 
 .support-pet__handoff { flex-shrink: 0; display: flex; gap: 8px; padding: 8px 12px 10px; background: #ffffff; border-top: 1px solid #f1f5f9; }
 .support-pet__handoff a { flex: 1; padding: 7px 10px; border-radius: 9px; text-align: center; text-decoration: none; font-size: 12px; font-weight: 600; color: #0369a1; background: #e0f2fe; transition: background .15s ease; }

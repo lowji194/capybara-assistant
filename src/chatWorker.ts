@@ -22,6 +22,33 @@ export type WorkerStreamCallbacks = {
 
 const WORKER_SCRIPT = `
 const jobs = new Map();
+async function buildProofHeaders(sessionUrl, headers, signal) {
+  const out = Object.assign({}, headers || {});
+  if (!sessionUrl || !self.crypto || !self.crypto.subtle) return out;
+  try {
+    const sRes = await fetch(sessionUrl, { credentials: 'same-origin', cache: 'no-store', signal });
+    if (!sRes.ok) return out;
+    const ch = await sRes.json();
+    if (!ch || !ch.challenge || !ch.sig) return out;
+    const prefix = '0'.repeat(Math.max(1, Math.min(5, ch.difficulty || 3)));
+    const enc = new TextEncoder();
+    let nonce = 0;
+    while (nonce < 250000) {
+      if (signal && signal.aborted) break;
+      const raw = enc.encode(ch.challenge + ':' + nonce);
+      const buf = await self.crypto.subtle.digest('SHA-256', raw);
+      const bytes = new Uint8Array(buf);
+      let hex = '';
+      for (let i = 0; i < 4; i++) hex += bytes[i].toString(16).padStart(2, '0');
+      if (hex.startsWith(prefix)) {
+        out['X-TheLoi-Proof'] = ch.challenge + '.' + ch.exp + '.' + nonce + '.' + ch.sig;
+        break;
+      }
+      nonce++;
+    }
+  } catch {}
+  return out;
+}
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
   if (msg.type === 'abort') {
@@ -30,7 +57,7 @@ self.onmessage = async (ev) => {
     return;
   }
   if (msg.type !== 'start') return;
-  const { jobId, url, headers, body, format } = msg;
+  const { jobId, url, sessionUrl, headers, body, format } = msg;
   const controller = new AbortController();
   jobs.set(jobId, controller);
   let reply = '';
@@ -38,10 +65,11 @@ self.onmessage = async (ev) => {
   let sawDone = false;
   try {
     self.postMessage({ type: 'phase', jobId, phase: 'connecting' });
+    const finalHeaders = await buildProofHeaders(sessionUrl, headers, controller.signal);
     const res = await fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
-      headers,
+      headers: finalHeaders,
       body: JSON.stringify(body),
       signal: controller.signal,
     });
@@ -211,6 +239,7 @@ function ensureWorker(): Worker | null {
 export function startWorkerChat(params: {
   jobId: string
   url: string
+  sessionUrl?: string
   headers: Record<string, string>
   body: Record<string, unknown>
   format: "ndjson" | "sse"
@@ -223,6 +252,7 @@ export function startWorkerChat(params: {
       type: "start",
       jobId: params.jobId,
       url: params.url,
+      sessionUrl: params.sessionUrl,
       headers: params.headers,
       body: params.body,
       format: params.format,
@@ -243,10 +273,34 @@ export function startWorkerChat(params: {
   void (async () => {
     try {
       params.callbacks.onPhase?.("connecting", params.jobId)
+      const finalHeaders: Record<string, string> = { ...params.headers }
+      if (params.sessionUrl && typeof crypto !== "undefined" && crypto.subtle) {
+        try {
+          const sRes = await fetch(params.sessionUrl, { credentials: "same-origin", cache: "no-store", signal: controller.signal })
+          if (sRes.ok) {
+            const ch = (await sRes.json()) as { challenge?: string; difficulty?: number; exp?: number; sig?: string }
+            if (ch?.challenge && ch?.sig) {
+              const prefix = "0".repeat(Math.max(1, Math.min(5, ch.difficulty || 3)))
+              const enc = new TextEncoder()
+              for (let nonce = 0; nonce < 250000; nonce++) {
+                if (controller.signal.aborted) break
+                const buf = await crypto.subtle.digest("SHA-256", enc.encode(`${ch.challenge}:${nonce}`))
+                const bytes = new Uint8Array(buf)
+                let hex = ""
+                for (let i = 0; i < 4; i++) hex += bytes[i].toString(16).padStart(2, "0")
+                if (hex.startsWith(prefix)) {
+                  finalHeaders["X-TheLoi-Proof"] = `${ch.challenge}.${ch.exp}.${nonce}.${ch.sig}`
+                  break
+                }
+              }
+            }
+          }
+        } catch {}
+      }
       const res = await fetch(params.url, {
         method: "POST",
         credentials: "same-origin",
-        headers: params.headers,
+        headers: finalHeaders,
         body: JSON.stringify(params.body),
         signal: controller.signal,
       })

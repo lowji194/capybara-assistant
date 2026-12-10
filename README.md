@@ -1,4 +1,4 @@
-# Capybara Assistant `v0.5.1`
+# Capybara Assistant `v0.5.2`
 
 Interactive pixel-art virtual pet and AI chat assistant deployed in production on **https://theloi.io.vn/**. Preserves the 74-frame original HeyZalo sprite sheet (`0d235a7f...`) and 78-frame extension atlas (`21` animation groups, `16` gaze directions) while adding background Web Worker streaming, cross-page session resume, bilingual VI/EN UI, Markdown tables & syntax-highlighted code blocks, and full Shadow DOM theme integration.
 

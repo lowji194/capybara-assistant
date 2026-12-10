@@ -226,9 +226,13 @@ export default {
         settled = true
         reject(err)
       }
+      const sessionUrl = url.pathname.startsWith("/api/")
+        ? new URL("/api/assistant/session", location.href).href
+        : undefined
       const handle = startWorkerChat({
         jobId: input.jobId,
         url: url.href,
+        sessionUrl,
         headers: { "Content-Type": "application/json", "X-TheLoi-Chat": "1" },
         body: {
           jobId: input.jobId,

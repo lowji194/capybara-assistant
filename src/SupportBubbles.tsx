@@ -649,11 +649,13 @@ export default function SupportBubbles({ className = "" }: SupportBubblesProps) 
   }, [open])
 
   const historyForRequest = useMemo(() => messages.slice(-8), [messages])
+  const inFlightRef = useRef(false)
 
   const sendMessage = async (text: string, baseMessages?: AssistantMessage[]) => {
     const clean = text.trim()
-    if (!clean || sending || requestRef.current) return
+    if (!clean || sending || inFlightRef.current || requestRef.current) return
 
+    inFlightRef.current = true
     stickyBottomRef.current = true
     const historySource = baseMessages ?? messages
     const nextUserMessage: AssistantMessage = { role: "user", content: clean }
@@ -662,6 +664,7 @@ export default function SupportBubbles({ className = "" }: SupportBubblesProps) 
 
     const presetAnswer = getPresetSupportAnswer(clean, guide, lang)
     if (presetAnswer) {
+      inFlightRef.current = false
       setMessages(current => [...current, { role: "assistant", content: formatAssistantMarkdown(presetAnswer) }])
       express("happy")
       say(en ? "Instant answer ✨" : "Có sẵn đáp án luôn nè ✨")
@@ -765,6 +768,7 @@ export default function SupportBubbles({ className = "" }: SupportBubblesProps) 
       ])
       express("offline")
     } finally {
+      inFlightRef.current = false
       requestRef.current = null
       activeJobIdRef.current = null
       setPartial("")
@@ -837,13 +841,15 @@ export default function SupportBubbles({ className = "" }: SupportBubblesProps) 
     }).catch(() => {})
   }
 
+  const handleStop = () => {
+    if (!sending) return
+    if (activeJobIdRef.current) stopServerChatJob(activeJobIdRef.current)
+    requestRef.current?.abort()
+  }
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    if (sending) {
-      if (activeJobIdRef.current) stopServerChatJob(activeJobIdRef.current)
-      requestRef.current?.abort()
-      return
-    }
+    if (sending || inFlightRef.current) return
     void sendMessage(input)
   }
 
@@ -1176,7 +1182,7 @@ export default function SupportBubbles({ className = "" }: SupportBubblesProps) 
                 {messages.length === 1 ? (
                   <div className="support-pet__quick-list">
                     {guide.questions.map(question => (
-                      <button type="button" key={question} onClick={() => void sendMessage(question)}>
+                      <button type="button" key={question} disabled={sending} onClick={() => void sendMessage(question)}>
                         {question}
                       </button>
                     ))}
@@ -1186,15 +1192,40 @@ export default function SupportBubbles({ className = "" }: SupportBubblesProps) 
                   <input
                     value={input}
                     maxLength={1500}
+                    disabled={sending}
+                    onKeyDown={event => {
+                      if (event.key === "Enter" && sending) event.preventDefault()
+                    }}
                     onChange={event => setInput(event.target.value)}
-                    placeholder={en ? "Ask Capybara..." : "Nhập câu hỏi cho Capybara..."}
+                    placeholder={
+                      sending
+                        ? en
+                          ? "Waiting for Capybara reply..."
+                          : "Đang đợi Capybara trả lời..."
+                        : en
+                          ? "Ask Capybara..."
+                          : "Nhập câu hỏi cho Capybara..."
+                    }
                   />
+                  {sending ? (
+                    <button
+                      type="button"
+                      className="support-pet__stop"
+                      onClick={handleStop}
+                      aria-label={en ? "Stop reply" : "Dừng trả lời"}
+                      title={en ? "Stop reply" : "Dừng trả lời"}
+                    >
+                      <StopOutlined />
+                    </button>
+                  ) : null}
                   <button
                     type="submit"
-                    disabled={!sending && !input.trim()}
-                    aria-label={sending ? (en ? "Stop reply" : "Dừng trả lời") : en ? "Send" : "Gửi"}
+                    className="support-pet__send"
+                    disabled={sending || !input.trim()}
+                    aria-label={en ? "Send" : "Gửi"}
+                    title={sending ? (en ? "Please wait until reply finishes" : "Vui lòng đợi trả lời xong") : en ? "Send" : "Gửi"}
                   >
-                    {sending ? <StopOutlined /> : <SendOutlined />}
+                    <SendOutlined />
                   </button>
                 </form>
                 <div className="support-pet__handoff">
