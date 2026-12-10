@@ -1,14 +1,18 @@
 import {
   CloseOutlined,
-  FacebookFilled,
+  GithubOutlined,
   LoadingOutlined,
   SendOutlined,
   SettingOutlined,
+  StopOutlined,
+  ReloadOutlined,
+  CopyOutlined,
 } from "@ant-design/icons"
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation } from "./adapter"
 import { useAppSettings } from "./adapter"
-import agent from "./adapter"
+import agent, {config} from "./adapter"
+import {PET_ANIMATIONS, EMOTIONS, isEmotion, resolveAction, type PetAction, type Emotion} from "./petEngine"
 import SupportMarkdown from "./SupportMarkdown"
 import { getPresetSupportAnswer, getSupportGuide } from "./supportGuides"
 
@@ -71,35 +75,14 @@ function formatAssistantMarkdown(content: string): string {
   )
 }
 
-type PetAction =
-  | "idle"
-  | "move-right"
-  | "move-left"
-  | "wave"
-  | "jump"
-  | "failed"
-  | "waiting"
-  | "working"
-  | "review"
-
-const PET_ANIMATIONS: Record<PetAction, { row: number; frames: number; interval: number }> = {
-  idle: { row: 0, frames: 7, interval: 520 },
-  "move-right": { row: 1, frames: 8, interval: 115 },
-  "move-left": { row: 2, frames: 8, interval: 115 },
-  wave: { row: 3, frames: 4, interval: 190 },
-  jump: { row: 4, frames: 5, interval: 135 },
-  failed: { row: 5, frames: 8, interval: 180 },
-  waiting: { row: 6, frames: 6, interval: 360 },
-  working: { row: 7, frames: 6, interval: 155 },
-  review: { row: 8, frames: 6, interval: 240 },
-}
-
 function CapySprite({
   action = "idle",
   lookDirection = null,
+  paused = false,
 }: {
   action?: PetAction
   lookDirection?: number | null
+  paused?: boolean
 }) {
   const [frame, setFrame] = useState(0)
   const lookIndex = lookDirection === null ? null : ((lookDirection % 16) + 16) % 16
@@ -110,13 +93,13 @@ function CapySprite({
 
   useEffect(() => {
     setFrame(0)
-    if (frameCount <= 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    if (paused || frameCount <= 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const timer = window.setInterval(
       () => { if (!document.hidden) setFrame(current => (current + 1) % frameCount) },
       animation.interval,
     )
     return () => window.clearInterval(timer)
-  }, [action, animation.interval, frameCount])
+  }, [action, animation.interval, frameCount, paused])
 
   return (
     <span
@@ -147,6 +130,13 @@ export default function SupportBubbles({
   }, [isDashboard])
   const [input, setInput] = useState("")
   const [sending, setSending] = useState(false)
+  const [partial, setPartial] = useState("")
+  const [emotion, setEmotion] = useState<Emotion|null>(null)
+  const [sleeping, setSleeping] = useState(false)
+  const [movement, setMovement] = useState<PetAction>("move-left")
+  const requestRef=useRef<AbortController|null>(null)
+  const emotionTimer=useRef<number|null>(null)
+  const messageKey="capybara:conversation:v2"
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [personalization, setPersonalization] = useState(loadPersonalization)
   const [hoveringPet, setHoveringPet] = useState(false)
@@ -156,12 +146,21 @@ export default function SupportBubbles({
   const [petDragging, setPetDragging] = useState(false)
   const [petReturning, setPetReturning] = useState(false)
   const [speechText, setSpeechText] = useState(isDashboard ? "Capybara Assistant" : "Hỗ trợ")
-  const [messages, setMessages] = useState<AssistantMessage[]>([
-    {
-      role: "assistant",
-      content: formatAssistantMarkdown(guide.content),
-    },
-  ])
+  const welcome:AssistantMessage={role:"assistant",content:formatAssistantMarkdown(guide.content)}
+  const [messages,setMessages]=useState<AssistantMessage[]>(()=>{
+    if(config().storage==="none")return [welcome]
+    try{const saved=JSON.parse(sessionStorage.getItem(messageKey)||"[]");if(Array.isArray(saved)&&saved.length){const valid=saved.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-40);if(valid.length)return valid}}catch{}
+    return [welcome]
+  })
+  useEffect(()=>{if(config().storage!=="none")try{sessionStorage.setItem(messageKey,JSON.stringify(messages.slice(-40)))}catch{}},[messages])
+  useEffect(()=>()=>{requestRef.current?.abort();if(emotionTimer.current!==null)clearTimeout(emotionTimer.current)},[])
+  useEffect(()=>{
+    let timer:number;const reset=()=>{setSleeping(false);clearTimeout(timer);timer=window.setTimeout(()=>setSleeping(true),Math.max(10000,config().idleSleepMs||60000))}
+    let last=0;const motion=()=>{if(Date.now()-last>1000){last=Date.now();reset()}}
+    reset();window.addEventListener("pointerdown",reset);window.addEventListener("keydown",reset);window.addEventListener("pointermove",motion,{passive:true});return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",reset);window.removeEventListener("keydown",reset);window.removeEventListener("pointermove",motion)}
+  },[])
+  const express=(e:Emotion)=>{if(emotionTimer.current!==null)clearTimeout(emotionTimer.current);setEmotion(e);playPetAction(EMOTIONS[e].action,1800);emotionTimer.current=window.setTimeout(()=>setEmotion(null),1800)}
+  useEffect(()=>{const fn=(event:Event)=>{const e=(event as CustomEvent).detail;if(isEmotion(e))express(e)};window.addEventListener("capybara:emotion",fn);return()=>window.removeEventListener("capybara:emotion",fn)},[])
   const messageEndRef = useRef<HTMLDivElement>(null)
   const launcherRef = useRef<HTMLButtonElement>(null)
   const petActionTimerRef = useRef<number | null>(null)
@@ -204,7 +203,7 @@ export default function SupportBubbles({
     const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(9600, Math.max(3200, distance * 22))
     const startedAt = performance.now()
     setPetReturning(true)
-    playPetAction(startOffset.x >= 0 ? "move-left" : "move-right", duration + 120)
+    setMovement(startOffset.x >= 0 ? "move-left" : "move-right")
 
     const step = (now: number) => {
       const progress = Math.min(1, (now - startedAt) / duration)
@@ -246,13 +245,13 @@ export default function SupportBubbles({
 
   useEffect(() => {
     if (!isDashboard) return
-    setMessages([{ role: "assistant", content: formatAssistantMarkdown(guide.content) }])
-    setInput("")
+    // Preserve session conversation across public pages; context changes independently.
     playPetAction("review", 1100)
   }, [guide, isDashboard])
 
   useEffect(() => {
-    const handlePointerMove = (event: PointerEvent) => {
+    let frame=0
+    const processPointerMove = (event: PointerEvent) => {
       if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches || event.pointerType === "touch" || sending || petAction !== null || hoveringPet) return
       const wiggle = pointerWiggleRef.current
       const now = Date.now()
@@ -286,8 +285,9 @@ export default function SupportBubbles({
       }, 900)
     }
 
+    const handlePointerMove=(event:PointerEvent)=>{if(frame)return;frame=requestAnimationFrame(()=>{frame=0;processPointerMove(event)})}
     window.addEventListener("pointermove", handlePointerMove, { passive: true })
-    return () => window.removeEventListener("pointermove", handlePointerMove)
+    return () => {window.removeEventListener("pointermove", handlePointerMove);cancelAnimationFrame(frame)}
   }, [hoveringPet, petAction, sending])
 
   useEffect(() => () => {
@@ -307,7 +307,7 @@ export default function SupportBubbles({
 
   const sendMessage = async (text: string) => {
     const clean = text.trim()
-    if (!clean || sending) return
+    if (!clean || sending || requestRef.current) return
 
     const nextUserMessage: AssistantMessage = { role: "user", content: clean }
     setMessages(current => [...current, nextUserMessage])
@@ -322,7 +322,8 @@ export default function SupportBubbles({
       say("Có sẵn đáp án luôn nè ✨")
       return
     }
-    setSending(true)
+    const controller=new AbortController();requestRef.current=controller;setPartial("");setSending(true)
+    let collected="";let replyEmotion:Emotion|null=null
     try {
       const response = await agent.post<{ reply: string }>(
         "/support-assistant/chat",
@@ -333,30 +334,35 @@ export default function SupportBubbles({
           pageTitle: guide.title,
           personalization,
         },
+        {signal:controller.signal,onDelta:(delta)=>{collected+=delta;setPartial(collected)},onEmotion:(e)=>{replyEmotion=e}}
       )
       setMessages(current => [
         ...current,
         { role: "assistant", content: formatAssistantMarkdown(response.data.reply) },
       ])
-      playPetAction("jump", 900)
+      express(replyEmotion||"happy")
     } catch {
+      if(controller.signal.aborted){if(collected.trim())setMessages(current=>[...current,{role:"assistant",content:collected+"\n\n(Đã dừng)"}]);return}
       setMessages(current => [
         ...current,
         {
           role: "assistant",
           content: formatAssistantMarkdown(
-            "### ⚠️ Chưa thể kết nối trợ lý AI\n\nBạn có thể liên hệ trực tiếp qua **trang liên hệ** bên dưới.",
+            (collected.trim()?collected+"\n\n":"")+"### ⚠️ Phản hồi bị gián đoạn\n\nBạn có thể thử lại hoặc liên hệ trực tiếp qua **trang liên hệ** bên dưới.",
           ),
         },
       ])
       playPetAction("failed", 1450)
     } finally {
-      setSending(false)
+      requestRef.current=null;setPartial("");setSending(false)
     }
   }
 
+  const isResting=sleeping&&!open&&!sending&&!petDragging&&!petReturning&&!petAction
+  const activeAction=resolveAction({dragging:petDragging,returning:petReturning,movement,busy:sending,action:petAction,hover:hoveringPet,open,sleep:sleeping})
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
+    if(sending){requestRef.current?.abort();return}
     void sendMessage(input)
   }
 
@@ -366,13 +372,13 @@ export default function SupportBubbles({
       aria-label={isDashboard ? "Capybara Assistant" : "Liên hệ hỗ trợ"}
     >
       {open ? (
-        <section className="support-pet__panel">
+        <section className="support-pet__panel" role="dialog" aria-label="Capybara Assistant">
           <header className="support-pet__header">
             <span className="support-pet__avatar">
               <CapySprite action={sending ? "working" : petAction || "waiting"} />
             </span>
             <span>
-              <strong>{isDashboard ? "Capybara Assistant" : "Hỗ trợ TheLoi"}</strong>
+              <strong>{config().title||"Capybara Assistant"}</strong>
               <small>{isDashboard ? guide.title : "Chọn kênh liên hệ"}</small>
             </span>
             <span className="support-pet__header-actions">
@@ -387,6 +393,7 @@ export default function SupportBubbles({
                   <SettingOutlined />
                 </button>
               ) : null}
+              <button type="button" disabled={sending} onClick={()=>{setMessages([welcome]);setInput("");setSettingsOpen(false)}} aria-label="Hội thoại mới" title="Hội thoại mới"><ReloadOutlined/></button>
               <button type="button" onClick={() => setOpen(false)} aria-label="Đóng hỗ trợ">
                 <CloseOutlined />
               </button>
@@ -465,7 +472,7 @@ export default function SupportBubbles({
                     key={`${message.role}-${index}`}
                   >
                     {message.role === "assistant" ? (
-                      <SupportMarkdown content={message.content} />
+                      <><SupportMarkdown content={message.content} /><button className="capy-copy" type="button" title="Sao chép" aria-label="Sao chép" onClick={()=>void navigator.clipboard?.writeText(message.content).catch(()=>{})}><CopyOutlined/></button></>
                     ) : (
                       message.content
                     )}
@@ -473,7 +480,7 @@ export default function SupportBubbles({
                 ))}
                 {sending ? (
                   <div className="support-pet__message support-pet__message--assistant support-pet__message--typing">
-                    <LoadingOutlined /> Đang tìm câu trả lời…
+                    {partial?<SupportMarkdown content={partial}/>:<><LoadingOutlined /> Đang tìm câu trả lời…</>}
                   </div>
                 ) : null}
                 <div ref={messageEndRef} />
@@ -496,8 +503,8 @@ export default function SupportBubbles({
                   disabled={sending}
                   aria-label="Nội dung cần hỗ trợ"
                 />
-                <button type="submit" disabled={!input.trim() || sending} aria-label="Gửi câu hỏi">
-                  <SendOutlined />
+                <button type="submit" disabled={!input.trim() && !sending} aria-label={sending?"Dừng phản hồi":"Gửi câu hỏi"}>
+                  {sending?<StopOutlined/>:<SendOutlined/>}
                 </button>
               </form>
               <div className="support-pet__handoff">
@@ -514,7 +521,7 @@ export default function SupportBubbles({
                 <span><strong>Liên hệ TheLoi</strong><small>{supportPhone || "Trang liên hệ"}</small></span>
               </a>
               <a href={facebookUrl} target="_blank" rel="noreferrer">
-                <FacebookFilled />
+                <GithubOutlined />
                 <span><strong>GitHub</strong><small>Liên hệ TheLoi</small></span>
               </a>
             </nav>
@@ -538,6 +545,7 @@ export default function SupportBubbles({
           say(nextOpen ? "Hỏi đi, tôi biết khá nhiều đó 😎" : "Gọi là có mặt nha!")
         }}
         onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0) return
           if (petReturnFrameRef.current !== null) {
             window.cancelAnimationFrame(petReturnFrameRef.current)
             petReturnFrameRef.current = null
@@ -560,6 +568,7 @@ export default function SupportBubbles({
           if (!dragRef.current.moved && Math.hypot(x, y) < 7) return
           dragRef.current.moved = true
           setPetDragging(true)
+          setMovement(x<0?"move-left":"move-right")
           const rect = launcherRef.current?.getBoundingClientRect()
           if (rect) {
             const left = rect.left - petOffsetRef.current.x
@@ -590,15 +599,17 @@ export default function SupportBubbles({
         }}
         onPointerEnter={() => setHoveringPet(true)}
         onPointerLeave={() => setHoveringPet(false)}
+        data-pet-action={activeAction}
         aria-expanded={open}
         aria-label={isDashboard ? "Mở trợ lý Capybara" : "Mở kênh hỗ trợ"}
       >
         <span className="support-pet__speech" aria-hidden="true">
-          {speechText}
+          {emotion?EMOTIONS[emotion].symbol+" "+speechText:sleeping&&!open&&!sending?"Zz…":speechText}
         </span>
         <CapySprite
-          action={sending ? "working" : petAction || (hoveringPet ? "wave" : open ? "waiting" : "idle")}
-          lookDirection={sending || petAction || hoveringPet ? null : lookDirection}
+          paused={isResting}
+          action={activeAction}
+          lookDirection={sending || petAction || hoveringPet || petDragging || petReturning || sleeping ? null : lookDirection}
         />
       </button>
     </aside>

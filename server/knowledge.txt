@@ -1,0 +1,9 @@
+TheLoi Dev public website: https://theloi.io.vn/
+Public pages: /about/ (about), /services/ (services), /projects/ (projects), /products/ (products), /tools/ (tools), /dev/ (developer resources), /cv/ (CV), /contact/ (contact).
+Technology blog: https://theloi.dev/
+GitHub profile: https://github.com/lowji194
+The assistant may direct visitors to these public pages, explain general software development concepts, and suggest contacting the developer for a quote. Do not claim any specific price, timeline, completed project or guarantee unless explicitly verified in public knowledge.
+
+Verified from live public /services/ and /projects/ pages:
+Services: website design and development; custom software and applications; workflow automation and bots; Chrome Extension (MV3) development; AI, LLM and MCP Server integration; VPS, Docker deployment and maintenance. Work process: clarify requirements, agree scope, develop and test, handover and operation.
+Public project catalog includes TempMail Pro, Origin uBlock Pro, HeyZalo, AutoZalo, ServerOps MCP, Shopee Statistics, TheLoi.dev, Mini Google Drive, Codex Session Manager, TheLoi DevTools, Developer Terminal, AtxSharp and GmailWebClient. Refer to /projects/ or /products/ for current details. Listing does not establish availability, price or client outcomes.

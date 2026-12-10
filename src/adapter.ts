@@ -1,22 +1,33 @@
-import { useEffect,useState } from 'react'
-export type ChatConfig={endpoint?:string;demo?:boolean;theme?:'original'|'dark';contactUrl?:string;githubUrl?:string}
-declare global {interface Window {TheLoiPetConfig?:ChatConfig}}
-export const config=()=>window.TheLoiPetConfig||{}
-export function useLocation(){const [pathname,set]=useState(window.location.pathname);useEffect(()=>{const fn=()=>set(window.location.pathname);window.addEventListener('popstate',fn);return()=>window.removeEventListener('popstate',fn)},[]);return {pathname}}
+import {useEffect,useState} from 'react'
+import {isEmotion,type Emotion} from './petEngine'
+export type ChatConfig={endpoint?:string;demo?:boolean;theme?:'original'|'dark'|'auto';contactUrl?:string;githubUrl?:string;title?:string;petSize?:number;language?:'vi'|'en';storage?:'session'|'none';idleSleepMs?:number}
+declare global {interface Window {TheLoiPetConfig?:ChatConfig;CapybaraAssistantConfig?:ChatConfig}}
+export const config=()=>window.CapybaraAssistantConfig||window.TheLoiPetConfig||{}
+export function useLocation(){const [pathname,set]=useState(location.pathname);useEffect(()=>{const fn=()=>set(location.pathname);window.addEventListener('popstate',fn);window.addEventListener('capybara:navigation',fn);return()=>{window.removeEventListener('popstate',fn);window.removeEventListener('capybara:navigation',fn)}},[]);return {pathname}}
 const safeUrl=(raw:string|undefined,fallback:string)=>{try{const u=new URL(raw||fallback,location.origin);return ['https:','http:'].includes(u.protocol)?u.href:fallback}catch{return fallback}}
 export function useAppSettings(){const c=config();return {supportUrl:safeUrl(c.contactUrl,'https://theloi.io.vn/contact/'),supportPhone:'',guideYoutubeUrl:safeUrl(c.githubUrl,'https://github.com/lowji194')}}
-type Message={role:'user'|'assistant';content:string}
+export type Message={role:'user'|'assistant';content:string}
 type Input={message:string;history:Message[];pagePath:string;pageTitle:string;personalization:{profile:string;address:string;responseLength:string;proactive:boolean}}
-export default {async post<T>(_path:string,input:Input):Promise<{data:T}>{
- const c=config();
- if(c.demo===true){await new Promise(r=>setTimeout(r,650));return {data:{reply:'### Demo\n\nĐây là phản hồi thử nghiệm, chưa gọi AI thật. Bạn có thể xem [dự án](https://theloi.io.vn/projects/) hoặc [liên hệ](https://theloi.io.vn/contact/).'} as T}}
- if(!c.endpoint)throw Error('Chat endpoint not configured');
- const url=new URL(c.endpoint,location.href);if(url.origin!==location.origin)throw Error('Same-origin endpoint required');
- const messages=[...input.history.slice(-8),{role:'user',content:input.message}];
- let chars=0;const bounded:typeof messages=[];for(const m of messages.reverse()){if(chars+m.content.length>8000)break;chars+=m.content.length;bounded.unshift(m);}
- const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-TheLoi-Chat':'1'},body:JSON.stringify({messages:bounded,lang:'vi',pagePath:input.pagePath,pageTitle:input.pageTitle,personalization:input.personalization}),signal:AbortSignal.timeout(65000)});
- if(!response.ok)throw Error('Request failed');
- if(response.headers.get('content-type')?.includes('application/x-ndjson')){const body=await response.text();let reply='',done=false;for(const line of body.split('\n')){if(!line.trim())continue;const e=JSON.parse(line);if(e.type==='error')throw Error('AI error');if(e.type==='delta'&&typeof e.text==='string')reply+=e.text;if(e.type==='done')done=true;}if(!done||!reply.trim())throw Error('Incomplete AI response');return {data:{reply} as T}}
- const data=await response.json();if(typeof data.reply!=='string'||!data.reply.trim())throw Error('Invalid reply');return {data:data as T}
+type Options={signal?:AbortSignal;onDelta?:(text:string)=>void;onEmotion?:(emotion:Emotion)=>void}
+export async function parseStream(body:ReadableStream<Uint8Array>,opts:Options={}):Promise<string>{
+ const reader=body.getReader(),decoder=new TextDecoder();let buffer='',reply='',done=false
+ const line=(value:string)=>{if(!value.trim())return;const e=JSON.parse(value);if(e.type==='error')throw Error('AI error');if(e.type==='delta'&&typeof e.text==='string'){if(reply.length+e.text.length>16000)throw Error('Response too long');reply+=e.text;opts.onDelta?.(e.text)}if(e.type==='emotion'&&isEmotion(e.value))opts.onEmotion?.(e.value);if(e.type==='done')done=true}
+ try{while(true){const r=await reader.read();if(r.done)break;buffer+=decoder.decode(r.value,{stream:true});if(buffer.length>1000000)throw Error('Invalid stream');let n;while((n=buffer.indexOf('\n'))>=0){line(buffer.slice(0,n));buffer=buffer.slice(n+1)}if(done)break}
+ buffer+=decoder.decode();if(buffer.trim()&&!done)line(buffer);if(!done||!reply.trim())throw Error('Incomplete AI response');return reply
+ }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+}
+function delay(ms:number,signal?:AbortSignal){return new Promise<void>((resolve,reject)=>{if(signal?.aborted){reject(signal.reason);return}const abort=()=>{clearTimeout(t);reject(signal?.reason)};const t=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve()},ms);signal?.addEventListener('abort',abort,{once:true})})}
+export default {async post<T>(_path:string,input:Input,opts:Options={}):Promise<{data:T}>{
+ const c=config()
+ if(c.demo===true){let reply='';for(const part of ['### Demo\n\n','Đây là phản hồi thử nghiệm, chưa gọi AI thật. ','Bạn có thể xem [dự án](https://theloi.io.vn/projects/) hoặc [liên hệ](https://theloi.io.vn/contact/).']){await delay(240,opts.signal);reply+=part;opts.onDelta?.(part)}return {data:{reply} as T}}
+ if(!c.endpoint)throw Error('Chat endpoint not configured')
+ const url=new URL(c.endpoint,location.href);if(url.origin!==location.origin)throw Error('Same-origin endpoint required')
+ const messages:Message[]=[...input.history.slice(-8),{role:'user',content:input.message}]
+ let chars=0;const bounded:Message[]=[];for(const m of messages.reverse()){if(chars+m.content.length>8000)break;chars+=m.content.length;bounded.unshift(m)}
+ const timeout=AbortSignal.timeout(120000);const signal=opts.signal?AbortSignal.any([timeout,opts.signal]):timeout
+ const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-TheLoi-Chat':'1'},body:JSON.stringify({messages:bounded,lang:c.language||'vi',pagePath:input.pagePath,pageTitle:input.pageTitle,personalization:input.personalization}),signal})
+ if(!response.ok)throw Error('Request failed')
+ if(response.headers.get('content-type')?.includes('application/x-ndjson')&&response.body)return {data:{reply:await parseStream(response.body,opts)} as T}
+ const data=await response.json();if(typeof data.reply!=='string'||!data.reply.trim()||data.reply.length>16000)throw Error('Invalid reply');opts.onDelta?.(data.reply);if(isEmotion(data.emotion))opts.onEmotion?.(data.emotion);return {data:data as T}
 }}
 

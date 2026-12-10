@@ -1,13 +1,58 @@
 # Capybara Assistant
-Standalone adaptation of the HeyZalo support widget for TheLoi Dev. Preserves original Capybara sprite byte-for-byte, original React animation table, Markdown renderer and interaction logic. No redrawn assets. No HeyZalo backend, authentication, database, or secrets are included.
-## Run
-`npm ci` then `npm run dev` (local demo). Open the URL printed by Vite. Append `?theme=original` for the original light theme.
-`npm run build` creates `dist/widget.js` and its assets.
-## Integrate
-Copy the entire dist directory to a versioned directory on the website. Before loading widget.js, set `window.TheLoiPetConfig={endpoint:'/your-same-origin-chat-api',theme:'dark'}`. Load the module using a script type="module". The endpoint must accept JSON messages, lang, pagePath, pageTitle and personalization, and return either JSON {reply:string} or NDJSON delta/done events. Use an independent server-side rate-limited API, never embed a key in the browser. This version reads a completed reply before displaying it (original HeyZalo behavior). Demo mode is explicit. No production deployment performed.
-## Original sprite
-1536x2288 WebP, 8 columns x 11 rows, 9 animated action groups and 16 directional frames. Copyright/license for original artwork not separately verified; no new open-source license for artwork is asserted. Source is public for review; third-party dependencies retain their respective licenses.
 
+Interactive virtual pet and AI chat widget adapted from HeyZalo. Original pixel-art Capybara sprite preserved byte-for-byte. Includes independent embed, contextual support, streaming chat, and animation preview studio.
 
-## Verification
-Run `npm test` after building; requires Node 22+, Python 3 and Chrome. The test serves the production bundle on loopback under a nested path and checks sprite loading, gaze, chat, settings, drag/return and mobile layout. Screenshots in previews/ show the actual built widget. Original sprite SHA-256: 0d235a7f1d5ca26eb076ff50d784b2a42d75a5c5f58774a4356ecfef5c2d0724.
+## Quick start
+
+    npm ci
+    npm run dev
+
+Open the local Vite URL for the widget demo, or /studio.html for the animation studio. Demo mode never calls a real AI provider.
+
+## Production build
+
+    npm run build
+    npm test
+
+Copy dist/widget.js and the entire dist/assets/ directory to a versioned website asset directory. Studio is a separate demo entry and need not be deployed. Configure before loading the widget script:
+
+    <script>
+    window.CapybaraAssistantConfig = {
+      endpoint: '/api/capybara/chat.php',
+      theme: 'auto',
+      title: 'Capybara Assistant',
+      petSize: 72,
+      storage: 'session',
+      language: 'vi'
+    };
+    </script>
+    <script type="module" src="/assets/capybara/widget.js"></script>
+
+The previous TheLoiPetConfig option is still accepted. Configurable contactUrl, githubUrl, idleSleepMs, demo, and storage: 'none'. language currently controls the requested response language, not all UI labels. For SPA navigation dispatch a capybara:navigation event after the route changes.
+
+## API
+
+Server endpoint must be same-origin and accept POST JSON: messages, lang, pagePath, pageTitle, personalization. It may return JSON {reply, emotion} or application/x-ndjson events:
+
+    {"type":"delta","text":"Hello"}
+    {"type":"emotion","value":"happy"}
+    {"type":"done"}
+
+The widget reads chunks immediately, accepts only registered emotion names, and supports stopping a request. An error event terminates a response. Never put API credentials in the browser.
+
+## PHP server example
+
+server/chat.php bridges an OpenAI-compatible SSE endpoint to NDJSON and applies request validation, a local SQLite rate limit, and bounded output. Use PHP with curl, mbstring and pdo_sqlite. Set CAPYBARA_CHAT_CONFIG to a protected PHP configuration file outside the webroot, based on server/config.example.php. Use a dedicated API credential and an available model. Configure GPT or Claude gateway on the server; do not expose the configuration or rate database. Serve only chat.php as the public handler, with knowledge.txt alongside it (or restrict direct access). Ensure the PHP/FastCGI and reverse proxy do not buffer SSE/NDJSON. No automatic provider failover or live-provider verification in this release. Set trusted proxy/real-IP policy and rate budgets before exposing the endpoint publicly. The built-in PHP demo is restricted to localhost development.
+
+## Pet states
+
+The original 1536x2288 WebP has 8 columns, 11 rows, 9 animated action groups and 16 directional frames. The engine adds 21 semantic emotion states using original animation aliases plus symbols, not 21 independently drawn sprite sequences. Studio previews original actions, emotions and directions. New art is intentionally deferred pending approval.
+
+Original sprite SHA-256:
+0d235a7f1d5ca26eb076ff50d784b2a42d75a5c5f58774a4356ecfef5c2d0724
+
+## Tests and status
+
+npm test exercises the production bundle on Chrome with a local demo and a delayed HTTP NDJSON fixture (including abort and session restore). Node 22+, Chrome and Python 3 required. No live gateway credential or private HeyZalo backend is included. Screenshots are in previews/. Neither production website is modified by this release.
+
+Copyright/license for the original artwork has not been independently verified. No new redistribution license is asserted. Third-party dependencies retain their licenses.
