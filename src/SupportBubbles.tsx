@@ -12,7 +12,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation } from "./adapter"
 import { useAppSettings } from "./adapter"
 import agent, {config} from "./adapter"
-import {PET_ANIMATIONS, EMOTIONS, isEmotion, isPetAction, resolveAction, spriteFrame, directionFor, type PetAction, type Emotion} from "./petEngine"
+import {PET_ANIMATIONS, EMOTIONS, isEmotion, isPetAction, resolveAction, spriteFrame, spriteAtlas, directionFor, type PetAction, type Emotion} from "./petEngine"
 import SupportMarkdown from "./SupportMarkdown"
 import { getPresetSupportAnswer, getSupportGuide } from "./supportGuides"
 
@@ -89,6 +89,7 @@ function CapySprite({
   const animation = PET_ANIMATIONS[action]
   const frameCount = lookIndex === null ? animation.frames : 1
   const {row,col:visibleFrame}=spriteFrame(action,frame,lookIndex,paused)
+  const atlas=spriteAtlas(action,lookIndex,paused)
 
   useEffect(() => {
     setFrame(0)
@@ -104,6 +105,7 @@ function CapySprite({
     <span
       className="support-pet__sprite"
       style={{ backgroundPosition: `${-visibleFrame * 72}px ${-row * 78}px` }}
+      data-sprite-atlas={atlas}
       data-sprite-row={row}
       data-sprite-col={visibleFrame}
       aria-hidden="true"
@@ -160,7 +162,7 @@ export default function SupportBubbles({
     let last=0;const motion=()=>{if(Date.now()-last>1000){last=Date.now();reset()}}
     reset();window.addEventListener("pointerdown",reset);window.addEventListener("keydown",reset);window.addEventListener("pointermove",motion,{passive:true});return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",reset);window.removeEventListener("keydown",reset);window.removeEventListener("pointermove",motion)}
   },[])
-  const express=(e:Emotion)=>{if(emotionTimer.current!==null)clearTimeout(emotionTimer.current);setEmotion(e);playPetAction(EMOTIONS[e].action,1800);emotionTimer.current=window.setTimeout(()=>setEmotion(null),1800)}
+  const express=(e:Emotion)=>{if(emotionTimer.current!==null)clearTimeout(emotionTimer.current);setEmotion(e);const a=EMOTIONS[e].action;const duration=Math.max(1800,PET_ANIMATIONS[a].frames*PET_ANIMATIONS[a].interval);playPetAction(a,duration);emotionTimer.current=window.setTimeout(()=>setEmotion(null),duration)}
   useEffect(()=>{const fn=(event:Event)=>{const e=(event as CustomEvent).detail;if(isEmotion(e))express(e)};const action=(event:Event)=>{const a=(event as CustomEvent).detail;if(isPetAction(a)){setEmotion(null);playPetAction(a,Math.max(1800,PET_ANIMATIONS[a].frames*PET_ANIMATIONS[a].interval))}};window.addEventListener("capybara:emotion",fn);window.addEventListener("capybara:action",action);return()=>{window.removeEventListener("capybara:emotion",fn);window.removeEventListener("capybara:action",action)}},[])
   const messageEndRef = useRef<HTMLDivElement>(null)
   const launcherRef = useRef<HTMLButtonElement>(null)
@@ -318,7 +320,7 @@ export default function SupportBubbles({
         ...current,
         { role: "assistant", content: formatAssistantMarkdown(presetAnswer) },
       ])
-      playPetAction("jump", 850)
+      express("happy")
       say("Có sẵn đáp án luôn nè ✨")
       return
     }
@@ -358,8 +360,8 @@ export default function SupportBubbles({
     }
   }
 
-  const isResting=(sleeping&&!open&&!sending&&!petDragging&&!petReturning&&!petAction&&!hoveringPet)||(emotion==="sleeping"&&petAction==="idle"&&!sending&&!petDragging&&!petReturning)
-  const activeAction=resolveAction({dragging:petDragging,returning:petReturning,movement,busy:sending,streaming:!!partial,action:petAction,hover:hoveringPet,open,sleep:sleeping,typing:!!input.trim()})
+  const isResting=(sleeping&&!open&&!sending&&!petDragging&&!petReturning&&!petAction&&!hoveringPet)||(emotion==="sleeping"&&petAction==="sleeping"&&!sending&&!petDragging&&!petReturning)
+  const activeAction=resolveAction({dragging:petDragging,returning:petReturning,movement,busy:sending,streaming:!!partial,action:petAction,hover:hoveringPet,open,sleep:isResting,typing:!!input.trim()})
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
     if(sending){requestRef.current?.abort();return}
@@ -375,7 +377,7 @@ export default function SupportBubbles({
         <section className="support-pet__panel" role="dialog" aria-label="Capybara Assistant">
           <header className="support-pet__header">
             <span className="support-pet__avatar">
-              <CapySprite action={sending ? (partial?"working":"review") : petAction || "waiting"} />
+              <CapySprite action={sending ? (partial?"talking":"review") : petAction || "waiting"} />
             </span>
             <span>
               <strong>{config().title||"Capybara Assistant"}</strong>
@@ -609,7 +611,6 @@ export default function SupportBubbles({
           {emotion?EMOTIONS[emotion].symbol+" "+speechText:isResting?"Zz…":speechText}
         </span>
         <CapySprite
-          paused={isResting}
           action={activeAction}
           lookDirection={sending || petAction || hoveringPet || petDragging || petReturning || isResting ? null : lookDirection}
         />

@@ -45,3 +45,6 @@ Rest uses row 0 col 3 (existing closed-eye frame) as a static approximation, not
 5. Love/petted, anger/anxiety: separate expressive eye/muzzle states.
 
 Use the matching source orientation as the master. Preserve body silhouette, pixel grid, palette, fruit/leaf, anchor and 192×208 transparent cell. Add new atlas rows or a separate compatible atlas; never overwrite original frames. Review at both original and 72×78 display scale before integration.
+
+## Update v0.3.0
+The first four priorities (speaking, happy, laughing, sleeping) now have a separate extension atlas. The historical table above describes the original asset only. Sleep uses a fixed foot anchor with at most two source pixels of vertical compression. Speaking is a text-stream-triggered loop, not phoneme or audio synchronization. All new facial art is frontal; the original 16 directional frames remain unchanged. See the GIF previews and generator for details. Wake and the other missing expressions remain unimplemented.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+- Add 28 source-derived frames in a separate lossless WebP atlas: talking, happy, laughing and sleeping.
+- Route streamed text to the talking loop, completed replies to happy, and idle rest to breathing.
+- Retain original muzzle geometry, silhouette for facial edits, directional poses and original asset hash.
+- Add Studio playback, GIF previews and extension atlas regression tests. Visual approval pending.
+
 ## 0.2.1
 - Audit and classify all 74 original sprite frames; no artwork changes.
 - Distinguish native expressions, gesture aliases and missing artwork.

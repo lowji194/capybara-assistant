@@ -50,11 +50,17 @@ let server,chrome,ws;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS 
  await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:'http://127.0.0.1:'+p+'/embed/studio.html'});
  for(let i=0;i<60;i++){if(await ev("document.querySelectorAll('#actions button').length===9"))break;await sleep(100)}
- check(await ev("document.querySelectorAll('#actions button').length===9&&document.querySelectorAll('#directions button').length===16&&document.querySelectorAll('#missing button').length===10"),'studio classifies native actions, directions and missing emotions');
+ check(await ev("document.querySelectorAll('#actions button').length===9&&document.querySelectorAll('#directions button').length===16&&document.querySelectorAll('#missing button').length===8&&document.querySelectorAll('#extension button').length===4"),'studio classifies native actions, directions and missing emotions');
  await ev("document.querySelectorAll('#actions button')[5].click()");await sleep(120);
  check(await ev("document.querySelector('#frameInfo').textContent.includes('R5')"),'studio selects original tear animation');
  await ev("document.querySelectorAll('#directions button')[11].click()");await sleep(100);
  check(await ev("document.querySelector('#frameInfo').textContent.includes('R10 · C3')"),'studio displays original left-facing frame');
+ for(const [i,action] of ['talking','happy','laughing','sleeping'].entries()){
+ await ev("document.querySelectorAll('#extension button')["+i+"].click()");await sleep(140);
+ check(await ev("document.querySelector('#frameInfo').textContent.includes('EXT · R"+i+"')&&"+q('.support-pet__launcher')+".dataset.petAction==="+JSON.stringify(action)+"&&"+q('.support-pet__launcher .support-pet__sprite')+".dataset.spriteAtlas==='extension'"),'live Studio and widget extension: '+action);
+}
+ await sleep(650);
+ check(await ev(q('.support-pet__launcher .support-pet__sprite')+".dataset.spriteCol!=='0'"),'sleep breathing advances actual frame');
  if(process.env.PET_CAPTURE==='1')fs.writeFileSync(path.join(root,'previews/studio.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
  check(errors.length===0&&failed.length===0,'zero JS exceptions and HTTP failures');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{ws?.close();chrome?.kill();server?.kill();setTimeout(()=>{try{fs.rmSync(tmp,{recursive:true,force:true})}catch{}},500)});

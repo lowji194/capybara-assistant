@@ -23,7 +23,8 @@ let chrome,ws,server;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS 
  await wait(()=>ev(q('.support-pet__launcher')+".dataset.petAction==='review'"),'thinking uses original review animation before first token');
  await wait(()=>ev("!!"+q('.support-pet__message--typing')+"&&"+q('.support-pet__message--typing')+".textContent.includes('First chunk')"),'first chunk rendered before HTTP completion');
  check(await ev("!"+sh+".textContent.includes('Second chunk')"),'not buffered until final response');
- check(await ev(q('.support-pet__launcher')+".dataset.petAction==='working'"),'streaming uses original hand animation');
+ check(await ev(q('.support-pet__launcher')+".dataset.petAction==='talking'"),'streaming uses dedicated talking animation');
+ check(await ev(q('.support-pet__launcher .support-pet__sprite')+".dataset.spriteAtlas==='extension'"),'live streaming uses extension atlas');
  await wait(()=>ev(sh+".textContent.includes('Second chunk')&&!"+q('.support-pet__message--typing')),'final chunk rendered');
  check(await ev(q('.support-pet__speech')+".textContent.includes('♥')"),'validated AI emotion received');
  await ask('Stop test');await wait(()=>ev("!!"+q('.support-pet__message--typing')+"&&"+q('.support-pet__message--typing')+".textContent.includes('First chunk')"),'second request streaming');

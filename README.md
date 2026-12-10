@@ -46,7 +46,7 @@ server/chat.php bridges an OpenAI-compatible SSE endpoint to NDJSON and applies 
 
 ## Pet states
 
-The original 1536x2288 WebP has 8 columns, 11 rows, 9 animated action groups and 16 directional frames. The 21 semantic names are classified into 4 native mappings, 7 suitable gesture aliases and 10 missing dedicated expressions. The original atlas has 58 animated frames plus 16 directional frames. Studio separates these categories. See [original sprite audit](docs/SPRITE-AUDIT.md) and [labeled atlas](previews/original-atlas.png). New art is intentionally deferred pending approval.
+The original 1536x2288 WebP has 8 columns, 11 rows, 9 animated action groups and 16 directional frames. The 21 semantic names are classified into 4 native mappings, 5 suitable gesture aliases, 4 newly drawn frame sequences and 8 missing dedicated expressions. The original atlas has 58 animated frames plus 16 directional frames. Studio separates these categories. See [original sprite audit](docs/SPRITE-AUDIT.md) and [labeled atlas](previews/original-atlas.png). The separate extension atlas adds 28 pixel-local derived frames for speaking, happy, laughing and sleeping; these require visual design approval. No original sprite was overwritten. See [frame sheet](previews/expression-frames.png) and [talking](previews/talking.gif), [happy](previews/happy.gif), [laughing](previews/laughing.gif), [sleeping](previews/sleeping.gif). Regenerate assets with python3 tools/build-expression-atlas.py (Pillow required).
 
 Original sprite SHA-256:
 0d235a7f1d5ca26eb076ff50d784b2a42d75a5c5f58774a4356ecfef5c2d0724

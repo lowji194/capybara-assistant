@@ -97,3 +97,5 @@
 .capy-copy{display:block;margin:4px 0 0 auto;padding:3px 6px;border:0;border-radius:4px;color:inherit;background:transparent;opacity:.65;cursor:pointer}.capy-copy:hover{opacity:1}.support-pet__header-actions button:disabled{opacity:.45}
 
 .support-pet__launcher .support-pet__sprite{transform:scale(calc(.92 * var(--capy-scale,1)))}@media(max-width:767px){.support-pet__launcher .support-pet__sprite{transform:scale(calc(.8 * var(--capy-scale,1)))}}
+
+.support-pet__sprite[data-sprite-atlas="extension"]{background-image:var(--tl-pet-expression);background-size:576px 312px}
