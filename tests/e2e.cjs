@@ -1,0 +1,51 @@
+const {spawn}=require('node:child_process'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net');
+const root=path.resolve(__dirname,'..'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tl-capy-'));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const port=()=>new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>r(p));});});
+let server,chrome,ws;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS '+s)};
+(async()=>{
+ fs.cpSync(path.join(root,'dist'),path.join(tmp,'embed'),{recursive:true});
+ fs.writeFileSync(path.join(tmp,'index.html'),'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><style>body{background:#eef3fb;font:16px system-ui}button{background:red}</style><h1>Capybara preview</h1><script>window.TheLoiPetConfig={demo:true,theme:"dark"}</script><script type="module" src="/embed/widget.js"></script>');
+ const p=await port();server=spawn('python3',['-m','http.server',String(p),'--bind','127.0.0.1','--directory',tmp],{stdio:'ignore'});await sleep(250);
+ const profile=path.join(tmp,'profile');chrome=spawn('/usr/bin/google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore'});
+ let cport;for(let i=0;i<70;i++){try{cport=fs.readFileSync(profile+'/DevToolsActivePort','utf8').split('\n')[0];break}catch{await sleep(100)}}
+ check(cport,'Chrome launch');
+ const targets=await(await fetch('http://127.0.0.1:'+cport+'/json/list')).json();
+ ws=new WebSocket(targets.find(x=>x.type==='page').webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});let id=0;const pending=new Map(),errors=[],failed=[];
+ ws.onmessage=e=>{let m=JSON.parse(e.data);if(m.id){let c=pending.get(m.id);if(c){pending.delete(m.id);m.error?c.reject(m.error):c.resolve(m.result)}}else if(m.method==='Runtime.exceptionThrown')errors.push(m.params);else if(m.method==='Network.responseReceived'&&m.params.response.status>=400)failed.push(m.params.response.url)};
+ const call=(method,params={})=>new Promise((resolve,reject)=>{let n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}))});
+ const ev=async expression=>{let x=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(x.exceptionDetails)throw Error(JSON.stringify(x.exceptionDetails));return x.result.value};
+ await call('Page.enable');await call('Runtime.enable');await call('Network.enable');await call('Page.navigate',{url:'http://127.0.0.1:'+p+'/'});
+ const sh="document.querySelector('theloi-pet-widget')?.shadowRoot";
+ const q=s=>sh+".querySelector("+JSON.stringify(s)+")";
+ for(let i=0;i<80;i++){if(await ev("!!"+sh+"?.querySelector('.support-pet__launcher')"))break;await sleep(100)}
+ check(await ev("!!"+q('.support-pet__launcher')),'built widget loads');
+ const initial=await ev("getComputedStyle("+q('.support-pet')+").position");check(initial==='fixed','fixed launcher layout');
+ const img=await ev("getComputedStyle("+q('.support-pet__sprite')+").backgroundImage");
+ check(img.includes('/embed/assets/capy-support-'),'sprite resolves from nested deployment path');
+ const rect=await ev("(()=>{const r="+q('.support-pet__launcher')+".getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height*.75}})()");
+ await sleep(1250);await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:50,y:60});await sleep(150);
+ check(await ev(q('.support-pet__sprite')+".style.backgroundPosition.includes('-702px')||"+q('.support-pet__sprite')+".style.backgroundPosition.includes('-780px')"),'16-direction gaze frame');
+ await call('Input.dispatchMouseEvent',{type:'mouseMoved',...rect});await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...rect});await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...rect});await sleep(250);
+ check(await ev("!!"+q('.support-pet__panel')),'actual click opens chatbot');
+ await ev(q('.support-pet__quick-list button')+".click()");await sleep(150);
+ check(await ev(sh+".textContent.includes('Thiết kế website')"),'local answer and Markdown');
+ await ev(q('.support-pet__header-actions button')+".click()");await sleep(100);
+ check(await ev("!!"+q('.support-pet__settings')),'personalization settings');
+ await ev(q('.support-pet__settings-done')+".click()");await sleep(100);
+ await ev("(()=>{let i="+q('.support-pet__composer input')+";Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'Một câu hỏi khác');i.dispatchEvent(new Event('input',{bubbles:true,composed:true}));})()");await sleep(100);
+ await ev(q('.support-pet__composer button')+".click()");await sleep(900);
+ check(await ev(sh+".textContent.includes('phản hồi thử nghiệm')"),'explicit demo request and response');
+ if(process.env.PET_CAPTURE==='1'){fs.mkdirSync(path.join(root,'previews'),{recursive:true});fs.writeFileSync(path.join(root,'previews/desktop.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'))}
+ await ev(q('.support-pet__header-actions button:last-child')+".click()");await sleep(100);
+ const r=await ev("(()=>{const r="+q('.support-pet__launcher')+".getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height*.75}})()");
+ await call('Input.dispatchMouseEvent',{type:'mouseMoved',...r});await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...r});await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:r.x-100,y:r.y-60,buttons:1});await sleep(100);
+ check(await ev(q('.support-pet__launcher')+".classList.contains('is-dragging')"),'pointer drag');
+ await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:r.x-100,y:r.y-60});await sleep(120);
+ check(await ev(q('.support-pet__launcher')+".classList.contains('is-returning')"),'return animation');
+ await sleep(3600);check(await ev(q('.support-pet__launcher')+".style.transform==='translate3d(0px, 0px, 0px)'"),'returns to original position');
+ await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await ev("window.dispatchEvent(new Event('theloi:open-support'))");await sleep(300);
+ check(await ev("(()=>{let r="+q('.support-pet__panel')+".getBoundingClientRect();return r.left>=0&&r.right<=390&&r.top>=0&&r.bottom<=844})()"),'mobile viewport fit');
+ if(process.env.PET_CAPTURE==='1')fs.writeFileSync(path.join(root,'previews/mobile.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ check(errors.length===0&&failed.length===0,'zero JS exceptions and HTTP failures');
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{ws?.close();chrome?.kill();server?.kill();setTimeout(()=>{try{fs.rmSync(tmp,{recursive:true,force:true})}catch{}},500)});
