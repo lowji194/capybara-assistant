@@ -47,5 +47,14 @@ let server,chrome,ws;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS 
  await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await ev("window.dispatchEvent(new Event('theloi:open-support'))");await sleep(300);
  check(await ev("(()=>{let r="+q('.support-pet__panel')+".getBoundingClientRect();return r.left>=0&&r.right<=390&&r.top>=0&&r.bottom<=844})()"),'mobile viewport fit');
  if(process.env.PET_CAPTURE==='1')fs.writeFileSync(path.join(root,'previews/mobile.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:'http://127.0.0.1:'+p+'/embed/studio.html'});
+ for(let i=0;i<60;i++){if(await ev("document.querySelectorAll('#actions button').length===9"))break;await sleep(100)}
+ check(await ev("document.querySelectorAll('#actions button').length===9&&document.querySelectorAll('#directions button').length===16&&document.querySelectorAll('#missing button').length===10"),'studio classifies native actions, directions and missing emotions');
+ await ev("document.querySelectorAll('#actions button')[5].click()");await sleep(120);
+ check(await ev("document.querySelector('#frameInfo').textContent.includes('R5')"),'studio selects original tear animation');
+ await ev("document.querySelectorAll('#directions button')[11].click()");await sleep(100);
+ check(await ev("document.querySelector('#frameInfo').textContent.includes('R10 · C3')"),'studio displays original left-facing frame');
+ if(process.env.PET_CAPTURE==='1')fs.writeFileSync(path.join(root,'previews/studio.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
  check(errors.length===0&&failed.length===0,'zero JS exceptions and HTTP failures');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{ws?.close();chrome?.kill();server?.kill();setTimeout(()=>{try{fs.rmSync(tmp,{recursive:true,force:true})}catch{}},500)});

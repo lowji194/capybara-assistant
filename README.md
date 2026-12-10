@@ -46,13 +46,13 @@ server/chat.php bridges an OpenAI-compatible SSE endpoint to NDJSON and applies 
 
 ## Pet states
 
-The original 1536x2288 WebP has 8 columns, 11 rows, 9 animated action groups and 16 directional frames. The engine adds 21 semantic emotion states using original animation aliases plus symbols, not 21 independently drawn sprite sequences. Studio previews original actions, emotions and directions. New art is intentionally deferred pending approval.
+The original 1536x2288 WebP has 8 columns, 11 rows, 9 animated action groups and 16 directional frames. The 21 semantic names are classified into 4 native mappings, 7 suitable gesture aliases and 10 missing dedicated expressions. The original atlas has 58 animated frames plus 16 directional frames. Studio separates these categories. See [original sprite audit](docs/SPRITE-AUDIT.md) and [labeled atlas](previews/original-atlas.png). New art is intentionally deferred pending approval.
 
 Original sprite SHA-256:
 0d235a7f1d5ca26eb076ff50d784b2a42d75a5c5f58774a4356ecfef5c2d0724
 
 ## Tests and status
 
-npm test exercises the production bundle on Chrome with a local demo and a delayed HTTP NDJSON fixture (including abort and session restore). Node 22+, Chrome and Python 3 required. No live gateway credential or private HeyZalo backend is included. Screenshots are in previews/. Neither production website is modified by this release.
+npm test exercises the production bundle on Chrome with a local demo and a delayed HTTP NDJSON fixture (including abort and session restore). Node 22+, Chrome, Python 3 and Pillow required. Atlas tests verify source SHA-256, every occupied cell and state priority. No live gateway credential or private HeyZalo backend is included. Screenshots are in previews/. Neither production website is modified by this release.
 
 Copyright/license for the original artwork has not been independently verified. No new redistribution license is asserted. Third-party dependencies retain their licenses.

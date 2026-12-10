@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+- Audit and classify all 74 original sprite frames; no artwork changes.
+- Distinguish native expressions, gesture aliases and missing artwork.
+- Correct emotion fallback and AI phase mapping, rest frame and click/drag behavior.
+- Add atlas integrity checks, Studio review controls, and browser regression coverage.
+
 ## 0.2.0
 - Centralized original sprite animation registry and action priority resolver.
 - 21 semantic emotions and animation preview Studio.

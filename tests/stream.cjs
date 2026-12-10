@@ -5,7 +5,7 @@ let chrome,ws,server;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS 
  const html='<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel=icon href="data:,"><script>window.CapybaraAssistantConfig={endpoint:"/chat",storage:"session"}</script><script type=module src="/embed/widget.js"></script>';
  let calls=0,aborted=0;
  server=http.createServer((req,res)=>{
-  if(req.url==='/chat'){req.resume();calls++;res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store'});res.write('{"type":"delta","text":"First chunk"}\n');const t=setTimeout(()=>{res.write('{"type":"delta","text":" Second chunk"}\n{"type":"emotion","value":"love"}\n{"type":"done"}\n');res.end()},2400);res.on('close',()=>{if(!res.writableEnded)aborted++;clearTimeout(t)});return}
+  if(req.url==='/chat'){req.resume();calls++;res.writeHead(200,{'Content-Type':'application/x-ndjson','Cache-Control':'no-store'});const start=setTimeout(()=>res.write('{"type":"delta","text":"First chunk"}\n'),500);const t=setTimeout(()=>{res.write('{"type":"delta","text":" Second chunk"}\n{"type":"emotion","value":"love"}\n{"type":"done"}\n');res.end()},2400);res.on('close',()=>{if(!res.writableEnded)aborted++;clearTimeout(t);clearTimeout(start)});return}
   if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end(html);return}
   const f=path.join(root,'dist',req.url.replace(/^\/embed\//,''));if(req.url.startsWith('/embed/')&&fs.existsSync(f)&&fs.statSync(f).isFile()){res.setHeader('Content-Type',f.endsWith('.js')?'text/javascript':'image/webp');fs.createReadStream(f).pipe(res)}else{res.writeHead(404);res.end()}
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
@@ -20,8 +20,10 @@ let chrome,ws,server;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS 
  const open=async()=>{await wait(()=>ev("!!"+sh+"?.querySelector('.support-pet__launcher')"),'widget ready');await ev("window.dispatchEvent(new Event('theloi:open-support'))");await sleep(120)};
  const ask=async(text)=>{await ev("(()=>{let i="+q('.support-pet__composer input')+";Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,"+JSON.stringify(text)+");i.dispatchEvent(new Event('input',{bubbles:true,composed:true}));})()");await sleep(100);await ev(q('.support-pet__composer button')+".click()")};
  await call('Runtime.enable');await call('Page.enable');await call('Page.navigate',{url:origin});await open();await ask('Stream test');
+ await wait(()=>ev(q('.support-pet__launcher')+".dataset.petAction==='review'"),'thinking uses original review animation before first token');
  await wait(()=>ev("!!"+q('.support-pet__message--typing')+"&&"+q('.support-pet__message--typing')+".textContent.includes('First chunk')"),'first chunk rendered before HTTP completion');
  check(await ev("!"+sh+".textContent.includes('Second chunk')"),'not buffered until final response');
+ check(await ev(q('.support-pet__launcher')+".dataset.petAction==='working'"),'streaming uses original hand animation');
  await wait(()=>ev(sh+".textContent.includes('Second chunk')&&!"+q('.support-pet__message--typing')),'final chunk rendered');
  check(await ev(q('.support-pet__speech')+".textContent.includes('♥')"),'validated AI emotion received');
  await ask('Stop test');await wait(()=>ev("!!"+q('.support-pet__message--typing')+"&&"+q('.support-pet__message--typing')+".textContent.includes('First chunk')"),'second request streaming');

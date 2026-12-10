@@ -1,12 +1,12 @@
 {
   "name": "capybara-assistant",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
-    "test": "node tests/e2e.cjs && node tests/stream.cjs"
+    "test": "node tests/atlas.cjs && node tests/e2e.cjs && node tests/stream.cjs"
   },
   "dependencies": {
     "@ant-design/icons": "6.3.4",

@@ -1,16 +1,18 @@
 import './widget'
 import sprite from '../assets/capy-support.webp?url'
-import {PET_ANIMATIONS,EMOTIONS,type PetAction,type Emotion} from './petEngine'
+import {PET_ANIMATIONS,EMOTIONS,GAZE_FRAMES,spriteFrame,type PetAction,type Emotion} from './petEngine'
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T
 const preview=el<HTMLSpanElement>('preview'),status=el('status'),speed=el<HTMLInputElement>('speed')
 preview.style.backgroundImage='url("'+sprite+'")'
 let timer=0,action:PetAction='idle',frame=0
-function draw(row:number,index:number){preview.style.backgroundPosition=(-index*144)+'px '+(-row*156)+'px'}
-function play(a:PetAction,detail=''){window.clearInterval(timer);action=a;frame=0;const p=PET_ANIMATIONS[a];draw(p.row,0);status.textContent=detail||a;timer=window.setInterval(()=>{if(!document.hidden){frame=(frame+1)%p.frames;draw(p.row,frame)}},p.interval/Number(speed.value))}
+let detail='',rest=false,look:number|null=null
+function draw(){const {row,col}=spriteFrame(action,frame,look,rest);preview.style.backgroundPosition=(-col*144)+'px '+(-row*156)+'px';el('frameInfo').textContent='R'+row+' · C'+col+' · 192×208px'}
+function play(a:PetAction,description='',hold=false){window.clearInterval(timer);action=a;detail=description;rest=hold;look=null;frame=0;const p=PET_ANIMATIONS[a];draw();status.textContent=detail||p.label+' — '+p.description;if(!rest)timer=window.setInterval(()=>{if(!document.hidden){frame=(frame+1)%p.frames;draw()}},p.interval/Number(speed.value))}
 function button(parent:string,label:string,fn:()=>void){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;el(parent).append(b)}
-for(const a of Object.keys(PET_ANIMATIONS) as PetAction[])button('actions',a,()=>play(a))
-for(const e of Object.keys(EMOTIONS) as Emotion[])button('emotions',EMOTIONS[e].symbol+' '+e,()=>{play(EMOTIONS[e].action,e+' → '+EMOTIONS[e].action+' (sprite gốc)');window.dispatchEvent(new CustomEvent('capybara:emotion',{detail:e}))})
-for(let i=0;i<16;i++)button('directions',String(i*22.5)+'°',()=>{clearInterval(timer);draw(i<8?9:10,i%8);status.textContent='Direction '+i})
-speed.oninput=()=>{el('speedValue').textContent=speed.value+'x';play(action)}
+for(const a of Object.keys(PET_ANIMATIONS) as PetAction[])button('actions',PET_ANIMATIONS[a].label+' · '+PET_ANIMATIONS[a].frames+'f',()=>{play(a);window.dispatchEvent(new CustomEvent('capybara:action',{detail:a}))})
+const groups={native:'native',semantic:'semantic',missing:'missing'} as const
+for(const e of Object.keys(EMOTIONS) as Emotion[]){const entry=EMOTIONS[e];button(groups[entry.quality],entry.symbol+' '+e,()=>{play(entry.action,e+' — '+entry.note,e==='sleeping');window.dispatchEvent(new CustomEvent('capybara:emotion',{detail:e}))})}
+for(const [i,g] of GAZE_FRAMES.entries())button('directions',String(g.angle)+'°',()=>{clearInterval(timer);look=i;draw();status.textContent='Hướng '+i+' · '+g.angle+'°'})
+speed.oninput=()=>{el('speedValue').textContent=speed.value+'x';if(look===null)play(action,detail,rest)}
 el('chat').onclick=()=>window.dispatchEvent(new Event('theloi:open-support'))
 play('idle')

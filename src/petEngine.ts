@@ -1,18 +1,62 @@
+/** Source atlas: the original, unmodified HeyZalo sprite. Rows/columns are zero-based. */
+export const ATLAS = {width:1536,height:2288,columns:8,rows:11,cellWidth:192,cellHeight:208,displayWidth:72,displayHeight:78} as const
 export const PET_ANIMATIONS = {
- idle:{row:0,frames:7,interval:520},'move-right':{row:1,frames:8,interval:115},'move-left':{row:2,frames:8,interval:115},wave:{row:3,frames:4,interval:190},jump:{row:4,frames:5,interval:135},failed:{row:5,frames:8,interval:180},waiting:{row:6,frames:6,interval:360},working:{row:7,frames:6,interval:155},review:{row:8,frames:6,interval:240}
+ idle:{row:0,frames:7,interval:520,label:'Đứng yên / chớp mắt',category:'rest',description:'Đứng chính diện, thở nhẹ, chớp mắt.'},
+ 'move-right':{row:1,frames:8,interval:115,label:'Chạy sang phải',category:'movement',description:'Thân nằm ngang, mõm hướng phải, chân chuyển động.'},
+ 'move-left':{row:2,frames:8,interval:115,label:'Chạy sang trái',category:'movement',description:'Thân nằm ngang, mõm hướng trái, chân chuyển động.'},
+ wave:{row:3,frames:4,interval:190,label:'Vẫy tay / chào',category:'interaction',description:'Đứng chính diện, giơ một tay.'},
+ jump:{row:4,frames:5,interval:135,label:'Nhún người / ăn mừng',category:'reaction',description:'Thân co giãn, hai tay mở; không phải miệng cười.'},
+ failed:{row:5,frames:8,interval:180,label:'Buồn / rơi nước mắt',category:'emotion',description:'Chính diện, một giọt nước mắt xuất hiện rồi biến mất.'},
+ waiting:{row:6,frames:6,interval:360,label:'Chờ đợi',category:'rest',description:'Đứng yên, thay đổi mắt và tư thế nhẹ.'},
+ working:{row:7,frames:6,interval:155,label:'Động tác hai tay',category:'interaction',description:'Hai tay thay đổi vị trí; dùng minh họa đang xử lý hoặc trả lời, không có laptop hay khẩu hình.'},
+ review:{row:8,frames:6,interval:240,label:'Suy nghĩ / xem xét',category:'interaction',description:'Nghiêng nhẹ đầu, đưa tay lên mõm và chắp tay.'}
 } as const
 export type PetAction=keyof typeof PET_ANIMATIONS
+export const REST_FRAME={row:0,col:3} as const // closed-eye idle frame, not a dedicated sleep sequence
+export const GAZE_FRAMES=Array.from({length:16},(_,i)=>({row:i<8?9:10,col:i%8,angle:i*22.5}))
+export function directionFor(dx:number,dy:number):number|null{
+ if(!Number.isFinite(dx)||!Number.isFinite(dy)||Math.hypot(dx,dy)<42)return null
+ return Math.round(((Math.atan2(dx,-dy)*180/Math.PI+360)%360)/22.5)%16
+}
+export function spriteFrame(action:PetAction,frame:number,look:number|null=null,rest=false){
+ if(look!==null&&Number.isFinite(look))return GAZE_FRAMES[((Math.trunc(look)%16)+16)%16]
+ if(rest)return REST_FRAME
+ const a=PET_ANIMATIONS[action];return {row:a.row,col:((Math.trunc(Number.isFinite(frame)?frame:0)%a.frames)+a.frames)%a.frames}
+}
+export function isPetAction(s:unknown):s is PetAction{return typeof s==='string'&&Object.prototype.hasOwnProperty.call(PET_ANIMATIONS,s)}
+type EmotionSpec={action:PetAction;symbol:string;quality:'native'|'semantic'|'missing';note:string}
+/** Native = visibly present in original. Semantic = suitable use of an existing gesture.
+ * Missing = no dedicated graphic; neutral fallback plus UI symbol, not a newly drawn emotion. */
 export const EMOTIONS={
- happy:{action:'jump',symbol:'✨'},sad:{action:'failed',symbol:'💧'},love:{action:'wave',symbol:'♥'},surprised:{action:'jump',symbol:'!'},angry:{action:'failed',symbol:'💢'},anxious:{action:'waiting',symbol:'💦'},thinking:{action:'review',symbol:'…'},sleeping:{action:'idle',symbol:'Zz'},waking:{action:'wave',symbol:'☀'},laughing:{action:'jump',symbol:'✦'},crying:{action:'failed',symbol:'💧'},greeting:{action:'wave',symbol:'👋'},confused:{action:'review',symbol:'?'},coding:{action:'working',symbol:'</>'},celebrating:{action:'jump',symbol:'🎉'},patient:{action:'waiting',symbol:'…'},listening:{action:'review',symbol:'◉'},speaking:{action:'working',symbol:'…'},offline:{action:'failed',symbol:'!' },dizzy:{action:'failed',symbol:'🌀'},petted:{action:'wave',symbol:'♥'}
-} as const satisfies Record<string,{action:PetAction;symbol:string}>
+ happy:{action:'jump',symbol:'✨',quality:'semantic',note:'Nhún người, chưa có mắt/miệng cười.'},
+ sad:{action:'failed',symbol:'💧',quality:'native',note:'Có hoạt ảnh rơi nước mắt.'},
+ love:{action:'idle',symbol:'♥',quality:'missing',note:'Chưa có nét mặt yêu thích.'},
+ surprised:{action:'idle',symbol:'!',quality:'missing',note:'Chưa có mắt/miệng ngạc nhiên.'},
+ angry:{action:'idle',symbol:'💢',quality:'missing',note:'Không dùng hoạt ảnh khóc để giả làm giận.'},
+ anxious:{action:'waiting',symbol:'💦',quality:'missing',note:'Chưa có biểu cảm lo lắng.'},
+ thinking:{action:'review',symbol:'…',quality:'semantic',note:'Động tác tay lên mõm phù hợp suy nghĩ.'},
+ sleeping:{action:'idle',symbol:'Zz',quality:'missing',note:'Chỉ giữ frame nhắm mắt, chưa có chuỗi ngủ.'},
+ waking:{action:'idle',symbol:'☀',quality:'missing',note:'Chưa có chuỗi thức dậy.'},
+ laughing:{action:'idle',symbol:'✦',quality:'missing',note:'Chưa có miệng cười/cười lớn.'},
+ crying:{action:'failed',symbol:'💧',quality:'native',note:'Dùng đúng chuỗi nước mắt gốc.'},
+ greeting:{action:'wave',symbol:'👋',quality:'native',note:'Có vẫy tay.'},
+ confused:{action:'review',symbol:'?',quality:'missing',note:'Động tác xem xét là fallback, chưa có nét mặt bối rối.'},
+ coding:{action:'working',symbol:'</>',quality:'semantic',note:'Động tác tay, chưa có đạo cụ máy tính.'},
+ celebrating:{action:'jump',symbol:'🎉',quality:'semantic',note:'Nhún người ăn mừng, chưa có pháo giấy trong sprite.'},
+ patient:{action:'waiting',symbol:'…',quality:'native',note:'Có chuỗi chờ.'},
+ listening:{action:'waiting',symbol:'◉',quality:'semantic',note:'Tư thế chờ, chưa có động tác lắng nghe riêng.'},
+ speaking:{action:'working',symbol:'…',quality:'semantic',note:'Động tác tay, chưa có khẩu hình.'},
+ offline:{action:'failed',symbol:'!',quality:'semantic',note:'Phản ứng buồn khi lỗi kết nối.'},
+ dizzy:{action:'idle',symbol:'🌀',quality:'missing',note:'Chưa có đầu xoay/choáng.'},
+ petted:{action:'idle',symbol:'♥',quality:'missing',note:'Chưa có phản ứng vuốt ve.'}
+} as const satisfies Record<string,EmotionSpec>
 export type Emotion=keyof typeof EMOTIONS
-export function resolveAction(s:{dragging:boolean;returning:boolean;movement:PetAction;busy:boolean;action:PetAction|null;hover:boolean;open:boolean;sleep:boolean}):PetAction{
+export function resolveAction(s:{dragging:boolean;returning:boolean;movement:PetAction;busy:boolean;streaming?:boolean;action:PetAction|null;hover:boolean;open:boolean;sleep:boolean;typing?:boolean}):PetAction{
  if(s.dragging||s.returning)return s.movement
- if(s.busy)return 'working'
+ if(s.busy)return s.streaming?'working':'review'
  if(s.action)return s.action
  if(s.hover)return 'wave'
- if(s.open)return 'waiting'
+ if(s.typing||s.open)return 'waiting'
  return 'idle'
 }
 export function isEmotion(s:unknown):s is Emotion{return typeof s==='string'&&Object.prototype.hasOwnProperty.call(EMOTIONS,s)}
-
