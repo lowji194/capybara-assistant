@@ -98,4 +98,8 @@
 
 .support-pet__launcher .support-pet__sprite{transform:scale(calc(.92 * var(--capy-scale,1)))}@media(max-width:767px){.support-pet__launcher .support-pet__sprite{transform:scale(calc(.8 * var(--capy-scale,1)))}}
 
-.support-pet__sprite[data-sprite-atlas="extension"]{background-image:var(--tl-pet-expression);background-size:576px 312px}
+.support-pet__sprite[data-sprite-atlas="extension"]{background-image:var(--tl-pet-expression);background-size:576px 936px}
+
+/* Rotate the pixel sprite around the feet, independent of the launcher drag transform. */
+.support-pet__sprite[data-sprite-action="dizzy"]{rotate:var(--capy-tilt,0deg)}
+@media(prefers-reduced-motion:reduce){.support-pet__sprite[data-sprite-action="dizzy"]{rotate:0deg}}

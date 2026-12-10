@@ -77,22 +77,76 @@ seqs={
 base=source(0,3)
 for shrink in (0,1,2,2,1,0):
  a=Image.new('RGBA',(192,208));b=base.crop((0,0,192,203)).resize((192,203-shrink),Image.Resampling.NEAREST);a.paste(b,(0,shrink));seqs['sleeping'].append(a)
-atlas=Image.new('RGBA',(1536,4*208))
+# Second batch uses only frontal source frames. Mouth/eye pixels are replaced in place.
+# No symbols are baked into the character; floating symbols belong to the UI.
+def expression(col,style,lip='closed',level=1):
+ a=source(0,col)
+ for cx in (69,122):
+  fill_region(a,(cx-10,60,cx+11,76),cx-12,cx+13)
+ d=ImageDraw.Draw(a)
+ def blocks(cx,pattern,cy=66):
+  for dx,dy,w,h in pattern:
+   d.rectangle((cx+dx,cy+dy,cx+dx+w-1,cy+dy+h-1),fill=INK)
+ smile=[(-6,1,3,4),(-3,-2,3,3),(0,-3,3,3),(3,-2,3,3),(6,1,3,4)]
+ closed=[(-6,-1,3,3),(-3,1,3,3),(0,2,4,3),(4,0,3,3)]
+ dot=[(-3,-3,6,7)] if level==1 else [(-4,-4,8,9)]
+ flat=[(-5,-1,10,4)]
+ for i,cx in enumerate((69,122)):
+  if style=='surprise':pattern=dot
+  elif style=='angry':
+   pattern=[(-6,-4,4,3),(-2,-2,4,3),(2,0,5,3)]
+   if i:pattern=[(-dx-w+1,dy,w,h) for dx,dy,w,h in pattern]
+  elif style=='anxious':
+   pattern=[(-6,1,4,3),(-2,-1,4,3),(2,-3,5,3)]
+   if i:pattern=[(-dx-w+1,dy,w,h) for dx,dy,w,h in pattern]
+  elif style=='confused':pattern=dot if i==level%2 else flat
+  elif style=='dizzy':
+   pattern=[(-5,-5,3,3),(-2,-2,3,3),(1,1,3,3),(4,4,3,3),(4,-5,3,3),(1,-2,3,3),(-2,1,3,3),(-5,4,3,3)] if level else closed
+  elif style in ('love','petted'):pattern=smile if style=='love' and level else closed
+  elif style=='wake':pattern=closed if level==0 else (dot if level==2 else flat)
+  else:pattern=flat
+  blocks(cx,pattern)
+ mouth(a,0,col,lip)
+ assert a.getchannel('A').tobytes()==source(0,col).getchannel('A').tobytes()
+ return a
+def stretch_y(a,delta):
+ # Foot baseline 203 is fixed; only 1–3 pixels of height variation.
+ b=Image.new('RGBA',(192,208))
+ b.paste(a.crop((0,0,192,203)).resize((192,203-delta),Image.Resampling.NEAREST),(0,delta))
+ return b
+seqs.update({
+ 'waking':[stretch_y(expression(3,'wake','closed',0),2),expression(3,'wake','small',0),expression(0,'wake','wide',0),expression(0,'wake','small',2),expression(1,'wake','closed',1),source(0,0)],
+ 'surprised':[source(0,0),expression(0,'surprise','small',1),expression(0,'surprise','wide',2),expression(0,'surprise','wide',2),expression(1,'surprise','small',1),source(0,0)],
+ 'dizzy':[expression(0,'dizzy','small',v) for v in (1,0,1,1,0,1,0,1)],
+ 'confused':[expression(c,'confused','closed',v) for c,v in ((0,0),(1,0),(2,1),(4,1),(5,0),(6,0))],
+ 'love':[expression(c,'love',lip,v) for c,lip,v in ((0,'smile',1),(1,'smile',1),(2,'small',0),(4,'smile',1),(5,'smile',1),(6,'smile',0))],
+ 'petted':[stretch_y(expression(3,'petted','smile',0),n) for n in (0,1,2,2,1,0)],
+ 'angry':[expression(c,'angry','closed',1) for c in (0,1,2,4,5,6)],
+ 'anxious':[expression(c,'anxious',lip,1) for c,lip in ((0,'closed'),(1,'small'),(2,'closed'),(4,'small'),(5,'closed'),(6,'closed'))],
+})
+# Make dizziness visibly alternate original anchored body angle by using a gentle tilt at
+# playback time (CSS); the X-shaped eyes themselves remain at the original eye positions.
+durations={'talking':130,'happy':220,'laughing':140,'sleeping':520,'waking':210,'surprised':200,'dizzy':160,'confused':250,'love':230,'petted':260,'angry':210,'anxious':240}
+atlas=Image.new('RGBA',(1536,len(seqs)*208))
 for r,frames in enumerate(seqs.values()):
  for c,a in enumerate(frames):atlas.paste(a,(c*192,r*208))
 atlas.save(ROOT/'assets/capy-expressions.webp',lossless=True,method=6)
-preview=Image.new('RGB',(8*96+104,4*116+22),'#e7ecf2')
-d=ImageDraw.Draw(preview)
-for r,(name,frames) in enumerate(seqs.items()):
- d.text((6,r*116+40),name,fill='#20364b')
- for c,a in enumerate(frames):
-  b=a.resize((96,104),Image.Resampling.NEAREST);preview.paste(b,(104+c*96,r*116),b);d.text((104+c*96+5,r*116+104),str(c),fill='#20364b')
-preview.save(ROOT/'previews/expression-frames.png')
-# Animated comparison at 2x actual display size, each row is one independent loop.
+def sheet(items,name):
+ preview=Image.new('RGB',(8*96+104,len(items)*116+22),'#e7ecf2')
+ d=ImageDraw.Draw(preview)
+ for r,(label,frames) in enumerate(items):
+  d.text((6,r*116+40),label,fill='#20364b')
+  for c,a in enumerate(frames):
+   b=a.resize((96,104),Image.Resampling.NEAREST);preview.paste(b,(104+c*96,r*116),b);d.text((104+c*96+5,r*116+104),str(c),fill='#20364b')
+ preview.save(ROOT/'previews'/name)
+sheet(list(seqs.items())[:4],'expression-frames.png')
+sheet(list(seqs.items())[4:],'expression-frames-v04.png')
 for name,frames in seqs.items():
  images=[]
- for a in frames:
-  bg=Image.new('RGBA',(144,156),'#eef3f9');b=a.resize((144,156),Image.Resampling.NEAREST);bg.alpha_composite(b)
+ for i,a in enumerate(frames):
+  bg=Image.new('RGBA',(144,156),'#eef3f9');b=a.resize((144,156),Image.Resampling.NEAREST)
+  if name=='dizzy':b=b.rotate((0,-3,-5,-2,0,3,5,2)[i],Image.Resampling.NEAREST,center=(72,150))
+  bg.alpha_composite(b)
   images.append(bg.convert('RGB'))
- images[0].save(ROOT/('previews/'+name+'.gif'),save_all=True,append_images=images[1:],duration={'talking':130,'happy':220,'laughing':140,'sleeping':520}[name],loop=0,disposal=2)
+ images[0].save(ROOT/('previews/'+name+'.gif'),save_all=True,append_images=images[1:],duration=durations[name],loop=0,disposal=2)
 print('Created',sum(map(len,seqs.values())),'frames; source unchanged')

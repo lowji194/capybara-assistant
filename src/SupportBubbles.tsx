@@ -8,7 +8,7 @@ import {
   ReloadOutlined,
   CopyOutlined,
 } from "@ant-design/icons"
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react"
+import { type FormEvent, type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation } from "./adapter"
 import { useAppSettings } from "./adapter"
 import agent, {config} from "./adapter"
@@ -104,7 +104,8 @@ function CapySprite({
   return (
     <span
       className="support-pet__sprite"
-      style={{ backgroundPosition: `${-visibleFrame * 72}px ${-row * 78}px` }}
+      style={{ ...(action==="dizzy"?{"--capy-tilt":[0,3,5,2,0,-3,-5,-2][visibleFrame]+"deg"}:{}), backgroundPosition: `${-visibleFrame * 72}px ${-row * 78}px` } as CSSProperties}
+      data-sprite-action={action}
       data-sprite-atlas={atlas}
       data-sprite-row={row}
       data-sprite-col={visibleFrame}
@@ -136,6 +137,9 @@ export default function SupportBubbles({
   const [partial, setPartial] = useState("")
   const [emotion, setEmotion] = useState<Emotion|null>(null)
   const [sleeping, setSleeping] = useState(false)
+  const asleepRef=useRef(false)
+  const petHoverTimer=useRef<number|null>(null)
+  const interactionRef=useRef({busy:false,dragging:false,returning:false,open:false,action:null as PetAction|null})
   const [movement, setMovement] = useState<PetAction>("move-left")
   const requestRef=useRef<AbortController|null>(null)
   const emotionTimer=useRef<number|null>(null)
@@ -158,7 +162,10 @@ export default function SupportBubbles({
   useEffect(()=>{if(config().storage!=="none")try{sessionStorage.setItem(messageKey,JSON.stringify(messages.slice(-40)))}catch{}},[messages])
   useEffect(()=>()=>{requestRef.current?.abort();if(emotionTimer.current!==null)clearTimeout(emotionTimer.current)},[])
   useEffect(()=>{
-    let timer:number;const reset=()=>{setSleeping(false);clearTimeout(timer);timer=window.setTimeout(()=>setSleeping(true),Math.max(10000,config().idleSleepMs||60000))}
+    let timer:number;const reset=()=>{
+      if(asleepRef.current){asleepRef.current=false;const state=interactionRef.current;if(!state.busy&&!state.dragging&&!state.returning&&!state.open)express("waking")}
+      setSleeping(false);clearTimeout(timer);timer=window.setTimeout(()=>setSleeping(true),Math.max(10000,config().idleSleepMs||60000))
+    }
     let last=0;const motion=()=>{if(Date.now()-last>1000){last=Date.now();reset()}}
     reset();window.addEventListener("pointerdown",reset);window.addEventListener("keydown",reset);window.addEventListener("pointermove",motion,{passive:true});return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",reset);window.removeEventListener("keydown",reset);window.removeEventListener("pointermove",motion)}
   },[])
@@ -180,7 +187,7 @@ export default function SupportBubbles({
     moved: false,
   })
   const suppressClickRef = useRef(false)
-  const pointerWiggleRef = useRef({ count: 0, startedAt: 0, cooldownUntil: 0 })
+  const pointerWiggleRef = useRef({ count: 0, startedAt: 0, cooldownUntil: 0,lastX:0,lastDir:0,seen:false })
 
   useEffect(() => {
     try { window.localStorage.setItem(PERSONALIZATION_KEY, JSON.stringify(personalization)) } catch {}
@@ -256,25 +263,18 @@ export default function SupportBubbles({
     let frame=0
     const processPointerMove = (event: PointerEvent) => {
       if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches || event.pointerType === "touch" || sending || petAction !== null || hoveringPet || petDragging || petReturning) return
-      const wiggle = pointerWiggleRef.current
-      const now = Date.now()
-      if (now >= wiggle.cooldownUntil) {
-        if (now - wiggle.startedAt > 1100) {
-          wiggle.startedAt = now
-          wiggle.count = 1
-        } else {
-          wiggle.count += 1
-          if (wiggle.count >= 18) {
-            say(["Chuột chạy marathon à? 😄", "Khoan, chóng mặt rồi nha! 🌀", "Từ từ thôi, tôi vẫn đang nhìn đây 👀"][Math.floor(Math.random() * 3)])
-            wiggle.cooldownUntil = now + 7000
-            wiggle.count = 0
-          }
-        }
-      }
       const rect = launcherRef.current?.getBoundingClientRect()
       if (!rect) return
-      const dx = event.clientX - (rect.left + rect.width / 2)
-      const dy = event.clientY - (rect.top + rect.height * 0.72)
+      const dx=event.clientX-(rect.left+rect.width/2),dy=event.clientY-(rect.top+rect.height*.72)
+      const wiggle=pointerWiggleRef.current,now=Date.now(),step=wiggle.seen?event.clientX-wiggle.lastX:0
+      wiggle.lastX=event.clientX;wiggle.seen=true
+      if(Math.hypot(dx,dy)<210&&now>=wiggle.cooldownUntil&&Math.abs(step)>12){
+        const dir=Math.sign(step)
+        if(now-wiggle.startedAt>1500){wiggle.startedAt=now;wiggle.count=0;wiggle.lastDir=0}
+        if(wiggle.lastDir&&wiggle.lastDir!==dir)wiggle.count++
+        wiggle.lastDir=dir
+        if(wiggle.count>=7){express("dizzy");say("Khoan, chóng mặt rồi nha! 🌀");wiggle.cooldownUntil=now+7000;wiggle.count=0;return}
+      }
       if (Math.hypot(dx, dy) < 42) {
         setLookDirection(null)
         return
@@ -297,6 +297,7 @@ export default function SupportBubbles({
     if (lookTimerRef.current !== null) window.clearTimeout(lookTimerRef.current)
     if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current)
     if (petReturnFrameRef.current !== null) window.cancelAnimationFrame(petReturnFrameRef.current)
+    if(petHoverTimer.current!==null)window.clearTimeout(petHoverTimer.current)
   }, [])
 
   useEffect(() => {
@@ -361,6 +362,7 @@ export default function SupportBubbles({
   }
 
   const isResting=(sleeping&&!open&&!sending&&!petDragging&&!petReturning&&!petAction&&!hoveringPet)||(emotion==="sleeping"&&petAction==="sleeping"&&!sending&&!petDragging&&!petReturning)
+  useEffect(()=>{asleepRef.current=isResting&&sleeping&&petAction===null;interactionRef.current={busy:sending,dragging:petDragging,returning:petReturning,open,action:petAction}},[isResting,sleeping,petAction,sending,petDragging,petReturning,open])
   const activeAction=resolveAction({dragging:petDragging,returning:petReturning,movement,busy:sending,streaming:!!partial,action:petAction,hover:hoveringPet,open,sleep:isResting,typing:!!input.trim()})
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
@@ -548,6 +550,7 @@ export default function SupportBubbles({
         }}
         onPointerDown={event => {
           if (!event.isPrimary || event.button !== 0) return
+          if(petHoverTimer.current!==null){clearTimeout(petHoverTimer.current);petHoverTimer.current=null}
           if (petReturnFrameRef.current !== null) {
             window.cancelAnimationFrame(petReturnFrameRef.current)
             petReturnFrameRef.current = null
@@ -599,8 +602,8 @@ export default function SupportBubbles({
           setPetDragging(false)
           runPetHome()
         }}
-        onPointerEnter={() => setHoveringPet(true)}
-        onPointerLeave={() => setHoveringPet(false)}
+        onPointerEnter={event => {setHoveringPet(true);if(event.pointerType!=="mouse")return;if(petHoverTimer.current!==null)clearTimeout(petHoverTimer.current);petHoverTimer.current=window.setTimeout(()=>{const state=interactionRef.current;if(!state.busy&&!state.dragging&&!state.returning&&!state.open){express("petted");say("Dễ chịu quá! ♥")}},1400)}}
+        onPointerLeave={() => {setHoveringPet(false);if(petHoverTimer.current!==null){clearTimeout(petHoverTimer.current);petHoverTimer.current=null}}}
         data-pet-action={activeAction}
         data-pet-emotion={emotion||undefined}
         data-pet-rest={isResting?"true":undefined}
@@ -612,7 +615,7 @@ export default function SupportBubbles({
         </span>
         <CapySprite
           action={activeAction}
-          lookDirection={sending || petAction || hoveringPet || petDragging || petReturning || isResting ? null : lookDirection}
+          lookDirection={activeAction!=="idle" || sending || petAction || hoveringPet || petDragging || petReturning || isResting ? null : lookDirection}
         />
       </button>
     </aside>

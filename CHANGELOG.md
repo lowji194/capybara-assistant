@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+- Extend the atlas with 50 source-derived frames (waking, surprised, dizzy, confused, love, petted, angry, anxious).
+- Preserve the original atlas and all 28 approved v0.3.0 frames pixel-identically.
+- Add idle wake-up, hover/petting, nearby pointer reversal detection and dizziness tilt.
+- Add optional allowlisted AI emotion metadata to PHP streaming adapter; no extra inference request.
+- Verify all 21 animation groups and 12 extended sequences in Studio and live widget. Visual approval of the second batch and authenticated AI gateway testing remain pending.
+
 ## 0.3.0
 - Add 28 source-derived frames in a separate lossless WebP atlas: talking, happy, laughing and sleeping.
 - Route streamed text to the talking loop, completed replies to happy, and idle rest to breathing.

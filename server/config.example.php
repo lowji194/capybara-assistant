@@ -9,6 +9,7 @@ return [
  'model' => '', // choose a model actually available on the selected gateway
  'max_tokens_field' => 'max_tokens', // verify gateway support; omit if unsupported
  'max_tokens' => 700,
+ 'ai_emotion' => true, // optional allowlisted presentation hint; no extra AI request
  'rate_db' => '/var/lib/capybara-assistant/rate.sqlite3',
  'rate_salt' => '', // random secret, >=24 characters
  'per_minute' => 4,

@@ -48,3 +48,6 @@ Use the matching source orientation as the master. Preserve body silhouette, pix
 
 ## Update v0.3.0
 The first four priorities (speaking, happy, laughing, sleeping) now have a separate extension atlas. The historical table above describes the original asset only. Sleep uses a fixed foot anchor with at most two source pixels of vertical compression. Speaking is a text-stream-triggered loop, not phoneme or audio synchronization. All new facial art is frontal; the original 16 directional frames remain unchanged. See the GIF previews and generator for details. Wake and the other missing expressions remain unimplemented.
+
+## Update v0.4.0
+Eight additional sequences add 50 frames, for 78 extension frames and 152 total occupied frames including the original 16 directional poses. All earlier art is unchanged. The new expressions are frontal source-derived edits with separate UI symbols and optional dizziness tilt. The new batch is not yet visually approved by the owner. See previews/expression-frames-v04.png. All 21 semantic states now have a mapped animation; five intentionally reuse gestures. No claim of 16-direction variants for the new expressions is made.

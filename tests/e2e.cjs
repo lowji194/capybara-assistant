@@ -6,6 +6,7 @@ let server,chrome,ws;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS 
 (async()=>{
  fs.cpSync(path.join(root,'dist'),path.join(tmp,'embed'),{recursive:true});
  fs.writeFileSync(path.join(tmp,'index.html'),'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><style>body{background:#eef3fb;font:16px system-ui}button{background:red}</style><h1>Capybara preview</h1><script>window.TheLoiPetConfig={demo:true,theme:"dark"}</script><script type="module" src="/embed/widget.js"></script>');
+ fs.writeFileSync(path.join(tmp,"behaviors.html"),fs.readFileSync(path.join(tmp,"index.html"),"utf8").replace('demo:true,theme:"dark"','demo:true,theme:"dark",idleSleepMs:10000'));
  const p=await port();server=spawn('python3',['-m','http.server',String(p),'--bind','127.0.0.1','--directory',tmp],{stdio:'ignore'});await sleep(250);
  const profile=path.join(tmp,'profile');chrome=spawn('/usr/bin/google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0','--user-data-dir='+profile,'--window-size=1280,800','about:blank'],{stdio:'ignore'});
  let cport;for(let i=0;i<70;i++){try{cport=fs.readFileSync(profile+'/DevToolsActivePort','utf8').split('\n')[0];break}catch{await sleep(100)}}
@@ -50,17 +51,33 @@ let server,chrome,ws;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS 
  await call('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:'http://127.0.0.1:'+p+'/embed/studio.html'});
  for(let i=0;i<60;i++){if(await ev("document.querySelectorAll('#actions button').length===9"))break;await sleep(100)}
- check(await ev("document.querySelectorAll('#actions button').length===9&&document.querySelectorAll('#directions button').length===16&&document.querySelectorAll('#missing button').length===8&&document.querySelectorAll('#extension button').length===4"),'studio classifies native actions, directions and missing emotions');
+ check(await ev("document.querySelectorAll('#actions button').length===9&&document.querySelectorAll('#directions button').length===16&&document.querySelectorAll('#missing button').length===0&&document.querySelectorAll('#extension button').length===12"),'studio classifies 21 actions, 16 directions and all mapped emotions');
  await ev("document.querySelectorAll('#actions button')[5].click()");await sleep(120);
  check(await ev("document.querySelector('#frameInfo').textContent.includes('R5')"),'studio selects original tear animation');
  await ev("document.querySelectorAll('#directions button')[11].click()");await sleep(100);
  check(await ev("document.querySelector('#frameInfo').textContent.includes('R10 · C3')"),'studio displays original left-facing frame');
- for(const [i,action] of ['talking','happy','laughing','sleeping'].entries()){
+ for(const [i,action] of ['talking','happy','laughing','sleeping','waking','surprised','dizzy','confused','love','petted','angry','anxious'].entries()){
  await ev("document.querySelectorAll('#extension button')["+i+"].click()");await sleep(140);
  check(await ev("document.querySelector('#frameInfo').textContent.includes('EXT · R"+i+"')&&"+q('.support-pet__launcher')+".dataset.petAction==="+JSON.stringify(action)+"&&"+q('.support-pet__launcher .support-pet__sprite')+".dataset.spriteAtlas==='extension'"),'live Studio and widget extension: '+action);
 }
- await sleep(650);
+ await ev("document.querySelectorAll('#extension button')[3].click()");await sleep(650);
  check(await ev(q('.support-pet__launcher .support-pet__sprite')+".dataset.spriteCol!=='0'"),'sleep breathing advances actual frame');
+ check(await ev('getComputedStyle('+q('.support-pet__launcher .support-pet__sprite')+').backgroundSize==="576px 936px"'),'extension atlas uses correct 12-row dimensions');
  if(process.env.PET_CAPTURE==='1')fs.writeFileSync(path.join(root,'previews/studio.png'),Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ await call('Page.navigate',{url:'http://127.0.0.1:'+p+'/behaviors.html'});
+ for(let i=0;i<60;i++){if(await ev("!!"+sh+"?.querySelector('.support-pet__launcher')"))break;await sleep(100)}
+ await sleep(1250);
+ const launcher=q('.support-pet__launcher'),pose=()=>ev(launcher+".dataset.petAction");
+ const pet=await ev("(()=>{let r="+launcher+".getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height*.75}})()");
+ await call('Input.dispatchMouseEvent',{type:'mouseMoved',...pet});await sleep(1550);
+ check(await pose()==='petted','hover dwell triggers petting expression');
+ await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:100,y:80});
+ for(let i=0;i<115;i++){if(await pose()==='sleeping')break;await sleep(100)}
+ check(await pose()==='sleeping','inactivity triggers sleeping loop');
+ await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:120,y:85});await sleep(200);
+ check(await pose()==='waking','real pointer activity triggers waking animation');
+ await sleep(2000);
+ for(let i=0;i<18;i++){await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:pet.x-120+(i%2)*45,y:pet.y-135});await sleep(48);if(await pose()==='dizzy')break;}
+ check(await pose()==='dizzy','rapid nearby direction reversals trigger dizziness');
  check(errors.length===0&&failed.length===0,'zero JS exceptions and HTTP failures');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{ws?.close();chrome?.kill();server?.kill();setTimeout(()=>{try{fs.rmSync(tmp,{recursive:true,force:true})}catch{}},500)});
