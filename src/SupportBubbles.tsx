@@ -1,20 +1,35 @@
 import {
   CloseOutlined,
+  CopyOutlined,
+  CheckOutlined,
+  ExpandAltOutlined,
+  EyeInvisibleOutlined,
   GithubOutlined,
-  LoadingOutlined,
+  ReloadOutlined,
+  RedoOutlined,
   SendOutlined,
   SettingOutlined,
+  ShrinkOutlined,
   StopOutlined,
-  ReloadOutlined,
-  CopyOutlined,
 } from "@ant-design/icons"
 import { type FormEvent, type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
-import { useLocation } from "./adapter"
-import { useAppSettings } from "./adapter"
-import agent, {config} from "./adapter"
-import {PET_ANIMATIONS, EMOTIONS, isEmotion, isPetAction, resolveAction, spriteFrame, spriteAtlas, directionFor, type PetAction, type Emotion} from "./petEngine"
-import SupportMarkdown from "./SupportMarkdown"
+import agent, { config, pollChatJob, stopServerChatJob, useAppSettings, useLocation } from "./adapter"
+import { type ActiveJobSnapshot, type StreamPhase } from "./chatWorker"
+import {
+  directionFor,
+  EMOTIONS,
+  isEmotion,
+  isPetAction,
+  PET_ANIMATIONS,
+  resolveAction,
+  spriteAtlas,
+  spriteFrame,
+  type Emotion,
+  type PetAction,
+} from "./petEngine"
 import { getPresetSupportAnswer, getSupportGuide } from "./supportGuides"
+
+import SupportMarkdown from "./SupportMarkdown"
 
 type SupportMode = "landing" | "dashboard"
 
@@ -33,45 +48,103 @@ type AssistantPersonalization = {
   address: "minh-ban" | "em-anh-chi" | "toi-ban"
   responseLength: "short" | "balanced" | "detailed"
   proactive: boolean
+  language: "vi" | "en"
+  themeMode: "auto" | "dark" | "original"
+  petScale: number
+  position: "bottom-right" | "bottom-left"
+  animSpeed: number
+  hidden: boolean
 }
 
-const PERSONALIZATION_KEY = "theloi:capybara-personalization:v1"
-const DEFAULT_PERSONALIZATION: AssistantPersonalization = {
-  profile: "friendly",
-  address: "minh-ban",
-  responseLength: "balanced",
-  proactive: true,
-}
-const ASSISTANT_PROFILES: Array<{
-  value: AssistantPersonalization["profile"]
-  title: string
-  description: string
-}> = [
-  { value: "friendly", title: "Đồng hành thân thiện", description: "Gần gũi, dễ hiểu và hỗ trợ chung." },
-  { value: "beginner", title: "Hướng dẫn người mới", description: "Giải thích chậm, từng bước, ít thuật ngữ." },
-  { value: "configuration", title: "Hướng dẫn cấu hình", description: "Tập trung công nghệ, lập trình và triển khai." },
-  { value: "sales", title: "Tư vấn dịch vụ", description: "Ưu tiên làm rõ nhu cầu và hướng dẫn liên hệ." },
-]
+const PERSONALIZATION_KEY = "theloi:capybara-personalization:v2"
+const MESSAGE_STORAGE_KEY = "theloi:assistant:messages:v1"
+const ACTIVE_JOB_KEY = "theloi:assistant:active-job:v1"
+const SESSION_ID_KEY = "theloi:assistant:session-id:v1"
+const SYNC_CHANNEL = "theloi:assistant-sync"
 
-function loadPersonalization(): AssistantPersonalization {
+function detectSiteLanguage(): "vi" | "en" {
+  const c = config().language
+  if (c === "en" || c === "vi") return c
   try {
-    const saved = window.localStorage.getItem(PERSONALIZATION_KEY)
-    if (!saved) return DEFAULT_PERSONALIZATION
-    return { ...DEFAULT_PERSONALIZATION, ...JSON.parse(saved) }
-  } catch {
-    return DEFAULT_PERSONALIZATION
+    const s = window.localStorage.getItem("theloi-studio-lang")
+    if (s === "en" || s === "vi") return s
+  } catch {}
+  return document.documentElement.lang === "en" ? "en" : "vi"
+}
+
+function getDefaultPersonalization(): AssistantPersonalization {
+  const c = config()
+  return {
+    profile: "friendly",
+    address: "minh-ban",
+    responseLength: "balanced",
+    proactive: true,
+    language: detectSiteLanguage(),
+    themeMode: c.theme === "dark" || c.theme === "original" || c.theme === "auto" ? c.theme : "auto",
+    petScale: typeof c.petSize === "number" && Number.isFinite(c.petSize) ? Math.max(0.7, Math.min(1.4, c.petSize / 72)) : 1,
+    position: c.position === "bottom-left" ? "bottom-left" : "bottom-right",
+    animSpeed: typeof c.animSpeed === "number" && Number.isFinite(c.animSpeed) ? Math.max(0.6, Math.min(1.6, c.animSpeed)) : 1,
+    hidden: false,
   }
 }
 
+function loadPersonalization(): AssistantPersonalization {
+  const base = getDefaultPersonalization()
+  try {
+    const saved = window.localStorage.getItem(PERSONALIZATION_KEY)
+    if (!saved) return base
+    return { ...base, ...JSON.parse(saved) }
+  } catch {
+    return base
+  }
+}
+
+function resolveStorageArea(): Storage | null {
+  const mode = config().storage
+  if (mode === "none") return null
+  if (mode === "session") return typeof window.sessionStorage !== "undefined" ? window.sessionStorage : null
+  return typeof window.localStorage !== "undefined" ? window.localStorage : null
+}
+
+function getOrCreateSessionId(): string {
+  try {
+    const existing = window.localStorage.getItem(SESSION_ID_KEY)
+    if (existing && existing.length >= 8) return existing
+    const created = `capy_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`
+    window.localStorage.setItem(SESSION_ID_KEY, created)
+    return created
+  } catch {
+    return `capy_${Date.now().toString(36)}`
+  }
+}
+
+const PROFILES_VI = [
+  { value: "friendly", title: "Đồng hành thân thiện", description: "Gần gũi, dễ hiểu và hỗ trợ chung." },
+  { value: "beginner", title: "Hướng dẫn người mới", description: "Giải thích chậm, từng bước, ít thuật ngữ." },
+  { value: "configuration", title: "Tập trung kỹ thuật", description: "Đi sâu vào kiến trúc, sản phẩm & triển khai." },
+  { value: "sales", title: "Tư vấn nhu cầu", description: "Làm rõ mục tiêu và hướng dẫn liên hệ phù hợp." },
+] as const
+
+const PROFILES_EN = [
+  { value: "friendly", title: "Friendly Guide", description: "Clear, approachable, general help." },
+  { value: "beginner", title: "Beginner Friendly", description: "Step-by-step explanations without jargon." },
+  { value: "configuration", title: "Technical Focus", description: "Architecture, products and setup details." },
+  { value: "sales", title: "Project Advisory", description: "Clarify scope and guide direct contact." },
+] as const
+
 function formatAssistantMarkdown(content: string): string {
   const value = content.trim()
-  if (!value) return "### 💡 Hướng dẫn\n\nChưa có nội dung trả lời."
-  const heading = /^(#{1,4})\s+(.+)$/m
-  if (!heading.test(value)) return `### 💡 Hướng dẫn từ Capybara\n\n${value}`
-  return value.replace(heading, (_match, level: string, title: string) =>
-    /\p{Extended_Pictographic}/u.test(title)
-      ? `${level} ${title}`
-      : `${level} 🦫 ${title}`,
+  if (!value) return "### 💡 Phản hồi\n\nChưa có nội dung trả lời."
+  return value
+}
+
+function AnimatedDots() {
+  return (
+    <span className="capy-dots" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </span>
   )
 }
 
@@ -79,32 +152,42 @@ function CapySprite({
   action = "idle",
   lookDirection = null,
   paused = false,
+  speed = 1,
 }: {
   action?: PetAction
   lookDirection?: number | null
   paused?: boolean
+  speed?: number
 }) {
   const [frame, setFrame] = useState(0)
   const lookIndex = lookDirection === null ? null : ((lookDirection % 16) + 16) % 16
   const animation = PET_ANIMATIONS[action]
   const frameCount = lookIndex === null ? animation.frames : 1
-  const {row,col:visibleFrame}=spriteFrame(action,frame,lookIndex,paused)
-  const atlas=spriteAtlas(action,lookIndex,paused)
+  const { row, col: visibleFrame } = spriteFrame(action, frame, lookIndex, paused)
+  const atlas = spriteAtlas(action, lookIndex, paused)
 
   useEffect(() => {
     setFrame(0)
     if (paused || frameCount <= 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const ms = Math.max(45, Math.round(animation.interval / Math.max(0.5, speed)))
     const timer = window.setInterval(
-      () => { if (!document.hidden) setFrame(current => (current + 1) % frameCount) },
-      animation.interval,
+      () => {
+        if (!document.hidden) setFrame(current => (current + 1) % frameCount)
+      },
+      ms,
     )
     return () => window.clearInterval(timer)
-  }, [action, animation.interval, frameCount, paused])
+  }, [action, animation.interval, frameCount, paused, speed])
 
   return (
     <span
       className="support-pet__sprite"
-      style={{ ...(action==="dizzy"?{"--capy-tilt":[0,3,5,2,0,-3,-5,-2][visibleFrame]+"deg"}:{}), backgroundPosition: `${-visibleFrame * 72}px ${-row * 78}px` } as CSSProperties}
+      style={
+        {
+          ...(action === "dizzy" ? { "--capy-tilt": [0, 3, 5, 2, 0, -3, -5, -2][visibleFrame] + "deg" } : {}),
+          backgroundPosition: `${-visibleFrame * 72}px ${-row * 78}px`,
+        } as CSSProperties
+      }
       data-sprite-action={action}
       data-sprite-atlas={atlas}
       data-sprite-row={row}
@@ -114,63 +197,287 @@ function CapySprite({
   )
 }
 
-export default function SupportBubbles({
-  className = "",
-  mode = "dashboard",
-}: SupportBubblesProps) {
+export default function SupportBubbles({ className = "", mode = "dashboard" }: SupportBubblesProps) {
   const isDashboard = mode === "dashboard"
   const location = useLocation()
-  const guide = useMemo(() => getSupportGuide(location.pathname), [location.pathname])
+  const [personalization, setPersonalization] = useState<AssistantPersonalization>(loadPersonalization)
+  const lang = personalization.language
+  const en = lang === "en"
+  const guide = useMemo(() => getSupportGuide(location.pathname, lang), [location.pathname, lang])
   const { supportUrl, supportPhone, guideYoutubeUrl } = useAppSettings()
-  const zaloUrl = supportUrl
-  const facebookUrl = guideYoutubeUrl
   const [open, setOpen] = useState(false)
-  useEffect(() => { const close = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false) }; window.addEventListener("keydown", close); return () => window.removeEventListener("keydown", close) }, [])
+  const [expanded, setExpanded] = useState(false)
+
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false)
+    }
+    window.addEventListener("keydown", close)
+    return () => window.removeEventListener("keydown", close)
+  }, [])
+
   useEffect(() => {
     if (!isDashboard) return
     const showGuide = () => setOpen(true)
     window.addEventListener("theloi:open-support", showGuide)
     return () => window.removeEventListener("theloi:open-support", showGuide)
   }, [isDashboard])
+
+  // Apply host attributes (scale + theme synced with theloi.io.vn & system preference)
+  useEffect(() => {
+    const host = document.querySelector("theloi-pet-widget") as HTMLElement | null
+    if (!host) return
+    host.style.setProperty("--capy-scale", String(personalization.petScale))
+    const applyTheme = () => {
+      const m = personalization.themeMode
+      if (m === "dark" || m === "original") {
+        host.setAttribute("data-theme", m)
+        return
+      }
+      const docTheme = document.documentElement.getAttribute("data-theme")
+      if (docTheme === "dark") host.setAttribute("data-theme", "dark")
+      else if (docTheme === "light") host.setAttribute("data-theme", "original")
+      else host.setAttribute("data-theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "original")
+    }
+    applyTheme()
+    const obs = new MutationObserver(applyTheme)
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
+    const mq = matchMedia("(prefers-color-scheme: dark)")
+    mq.addEventListener("change", applyTheme)
+    return () => {
+      obs.disconnect()
+      mq.removeEventListener("change", applyTheme)
+    }
+  }, [personalization.petScale, personalization.themeMode])
+
   const [input, setInput] = useState("")
-  const [sending, setSending] = useState(false)
   const [partial, setPartial] = useState("")
-  const [emotion, setEmotion] = useState<Emotion|null>(null)
-  const [sleeping, setSleeping] = useState(false)
-  const asleepRef=useRef(false)
-  const petHoverTimer=useRef<number|null>(null)
-  const interactionRef=useRef({busy:false,dragging:false,returning:false,open:false,action:null as PetAction|null})
-  const [movement, setMovement] = useState<PetAction>("move-left")
-  const requestRef=useRef<AbortController|null>(null)
-  const emotionTimer=useRef<number|null>(null)
-  const messageKey="capybara:conversation:v2"
+  const [streamPhase, setStreamPhase] = useState<StreamPhase>("idle")
+  const [sending, setSending] = useState(false)
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
+  const requestRef = useRef<AbortController | null>(null)
+  const activeJobIdRef = useRef<string | null>(null)
+  const sessionIdRef = useRef<string>(getOrCreateSessionId())
+  const broadcastRef = useRef<BroadcastChannel | null>(null)
+
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [personalization, setPersonalization] = useState(loadPersonalization)
-  const [hoveringPet, setHoveringPet] = useState(false)
-  const [lookDirection, setLookDirection] = useState<number | null>(null)
   const [petAction, setPetAction] = useState<PetAction | null>(null)
-  const [petOffset, setPetOffset] = useState({ x: 0, y: 0 })
+  const [emotion, setEmotion] = useState<Emotion | null>(null)
+  const emotionTimer = useRef<number | null>(null)
+  const [sleeping, setSleeping] = useState(false)
+  const [movement, setMovement] = useState<PetAction>("move-left")
+  const [hoveringPet, setHoveringPet] = useState(false)
+  const petHoverTimer = useRef<number | null>(null)
+  const asleepRef = useRef(false)
+  const interactionRef = useRef({ busy: false, dragging: false, returning: false, open: false, action: null as PetAction | null })
+  const [lookDirection, setLookDirection] = useState<number | null>(null)
   const [petDragging, setPetDragging] = useState(false)
   const [petReturning, setPetReturning] = useState(false)
-  const [speechText, setSpeechText] = useState(isDashboard ? "Capybara Assistant" : "Hỗ trợ")
-  const welcome:AssistantMessage={role:"assistant",content:formatAssistantMarkdown(guide.content)}
-  const [messages,setMessages]=useState<AssistantMessage[]>(()=>{
-    if(config().storage==="none")return [welcome]
-    try{const saved=JSON.parse(sessionStorage.getItem(messageKey)||"[]");if(Array.isArray(saved)&&saved.length){const valid=saved.filter(m=>m&&["user","assistant"].includes(m.role)&&typeof m.content==="string").slice(-40);if(valid.length)return valid}}catch{}
+  const [petOffset, setPetOffset] = useState({ x: 0, y: 0 })
+  const [speechText, setSpeechText] = useState(isDashboard ? config().title || "Capybara Assistant" : "Hỗ trợ")
+  const welcome: AssistantMessage = { role: "assistant", content: guide.content }
+
+  const [messages, setMessages] = useState<AssistantMessage[]>(() => {
+    const store = resolveStorageArea()
+    if (!store) return [welcome]
+    try {
+      const saved = store.getItem(MESSAGE_STORAGE_KEY) || window.sessionStorage.getItem("capybara:messages:v1")
+      if (!saved) return [welcome]
+      const parsed = JSON.parse(saved)
+      if (Array.isArray(parsed) && parsed.length) return parsed
+    } catch {}
     return [welcome]
   })
-  useEffect(()=>{if(config().storage!=="none")try{sessionStorage.setItem(messageKey,JSON.stringify(messages.slice(-40)))}catch{}},[messages])
-  useEffect(()=>()=>{requestRef.current?.abort();if(emotionTimer.current!==null)clearTimeout(emotionTimer.current)},[])
-  useEffect(()=>{
-    let timer:number;const reset=()=>{
-      if(asleepRef.current){asleepRef.current=false;const state=interactionRef.current;if(!state.busy&&!state.dragging&&!state.returning&&!state.open)express("waking")}
-      setSleeping(false);clearTimeout(timer);timer=window.setTimeout(()=>setSleeping(true),Math.max(10000,config().idleSleepMs||60000))
+
+  const saveActiveJob = (snap: ActiveJobSnapshot | null) => {
+    const store = resolveStorageArea()
+    if (!store) return
+    try {
+      if (!snap) store.removeItem(ACTIVE_JOB_KEY)
+      else store.setItem(ACTIVE_JOB_KEY, JSON.stringify(snap))
+    } catch {}
+  }
+
+  useEffect(() => {
+    const store = resolveStorageArea()
+    if (!store) return
+    try {
+      const slice = messages.slice(-40)
+      store.setItem(MESSAGE_STORAGE_KEY, JSON.stringify(slice))
+      broadcastRef.current?.postMessage({ type: "messages", messages: slice })
+    } catch {}
+  }, [messages])
+
+  // BroadcastChannel + storage sync across open tabs
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return
+    const ch = new BroadcastChannel(SYNC_CHANNEL)
+    broadcastRef.current = ch
+    ch.onmessage = ev => {
+      const d = ev.data || {}
+      if (d.type === "messages" && Array.isArray(d.messages) && d.messages.length) {
+        setMessages(prev => (JSON.stringify(prev) === JSON.stringify(d.messages) ? prev : d.messages))
+      } else if (d.type === "job" && d.snap) {
+        const snap = d.snap as ActiveJobSnapshot
+        if (snap.mode === "capybara") {
+          setSending(snap.phase === "connecting" || snap.phase === "thinking" || snap.phase === "streaming")
+          setStreamPhase(snap.phase)
+          setPartial(snap.partial)
+        }
+      }
     }
-    let last=0;const motion=()=>{if(Date.now()-last>1000){last=Date.now();reset()}}
-    reset();window.addEventListener("pointerdown",reset);window.addEventListener("keydown",reset);window.addEventListener("pointermove",motion,{passive:true});return()=>{clearTimeout(timer);window.removeEventListener("pointerdown",reset);window.removeEventListener("keydown",reset);window.removeEventListener("pointermove",motion)}
-  },[])
-  const express=(e:Emotion)=>{if(emotionTimer.current!==null)clearTimeout(emotionTimer.current);setEmotion(e);const a=EMOTIONS[e].action;const duration=Math.max(1800,PET_ANIMATIONS[a].frames*PET_ANIMATIONS[a].interval);playPetAction(a,duration);emotionTimer.current=window.setTimeout(()=>setEmotion(null),duration)}
-  useEffect(()=>{const fn=(event:Event)=>{const e=(event as CustomEvent).detail;if(isEmotion(e))express(e)};const action=(event:Event)=>{const a=(event as CustomEvent).detail;if(isPetAction(a)){setEmotion(null);playPetAction(a,Math.max(1800,PET_ANIMATIONS[a].frames*PET_ANIMATIONS[a].interval))}};window.addEventListener("capybara:emotion",fn);window.addEventListener("capybara:action",action);return()=>{window.removeEventListener("capybara:emotion",fn);window.removeEventListener("capybara:action",action)}},[])
+    return () => {
+      ch.close()
+      broadcastRef.current = null
+    }
+  }, [])
+
+  // Resume background job if user navigated/reloaded while AI was responding
+  useEffect(() => {
+    if (!isDashboard) return
+    const store = resolveStorageArea()
+    if (!store) return
+    let snap: ActiveJobSnapshot | null = null
+    try {
+      const raw = store.getItem(ACTIVE_JOB_KEY)
+      if (raw) snap = JSON.parse(raw) as ActiveJobSnapshot
+    } catch {}
+    if (!snap || !snap.jobId || Date.now() - snap.startedAt > 120000) {
+      if (snap) saveActiveJob(null)
+      return
+    }
+    if (snap.phase !== "connecting" && snap.phase !== "thinking" && snap.phase !== "streaming") {
+      saveActiveJob(null)
+      return
+    }
+
+    let cancelled = false
+    activeJobIdRef.current = snap.jobId
+    setSending(true)
+    setStreamPhase(snap.phase)
+    setPartial(snap.partial)
+
+    const timer = window.setInterval(async () => {
+      if (cancelled || !snap) return
+      const remote = await pollChatJob(snap.jobId)
+      if (!remote || cancelled) return
+      setStreamPhase(remote.status)
+      if (remote.text) setPartial(remote.text)
+      if (remote.status === "done" || remote.status === "stopped") {
+        window.clearInterval(timer)
+        saveActiveJob(null)
+        activeJobIdRef.current = null
+        setSending(false)
+        setPartial("")
+        setStreamPhase("idle")
+        if (remote.text.trim()) {
+          const finalTxt =
+            remote.status === "stopped"
+              ? `${remote.text.trim()}\n\n${en ? "(Stopped)" : "(Đã dừng)"}`
+              : formatAssistantMarkdown(remote.text)
+          setMessages(prev => {
+            const last = prev[prev.length - 1]
+            if (last?.role === "assistant" && last.content === finalTxt) return prev
+            return [...prev, { role: "assistant", content: finalTxt }]
+          })
+          express(remote.emotion || "happy")
+        }
+      } else if (remote.status === "error") {
+        window.clearInterval(timer)
+        saveActiveJob(null)
+        activeJobIdRef.current = null
+        setSending(false)
+        setPartial("")
+        setStreamPhase("idle")
+        setMessages(prev => [
+          ...prev,
+          {
+            role: "assistant",
+            content: en
+              ? "### ⚠️ Response interrupted\n\nPlease retry or reach out via the contact page."
+              : "### ⚠️ Phản hồi bị gián đoạn\n\nBạn có thể thử lại hoặc nhắn qua trang liên hệ bên dưới.",
+          },
+        ])
+        express("offline")
+      }
+    }, 240)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [isDashboard])
+
+  useEffect(
+    () => () => {
+      // Do NOT abort server job on unmount so navigation keeps background answer alive; only abort active worker transport
+      requestRef.current?.abort()
+      if (emotionTimer.current !== null) clearTimeout(emotionTimer.current)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    let timer: number
+    const reset = () => {
+      if (asleepRef.current) {
+        asleepRef.current = false
+        const state = interactionRef.current
+        if (!state.busy && !state.dragging && !state.returning && !state.open) express("waking")
+      }
+      setSleeping(false)
+      clearTimeout(timer)
+      timer = window.setTimeout(() => setSleeping(true), Math.max(10000, config().idleSleepMs || 60000))
+    }
+    let last = 0
+    const motion = () => {
+      if (Date.now() - last > 1000) {
+        last = Date.now()
+        reset()
+      }
+    }
+    reset()
+    window.addEventListener("pointerdown", reset)
+    window.addEventListener("keydown", reset)
+    window.addEventListener("pointermove", motion, { passive: true })
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener("pointerdown", reset)
+      window.removeEventListener("keydown", reset)
+      window.removeEventListener("pointermove", motion)
+    }
+  }, [])
+
+  const express = (e: Emotion) => {
+    if (emotionTimer.current !== null) clearTimeout(emotionTimer.current)
+    setEmotion(e)
+    const a = EMOTIONS[e].action
+    const duration = Math.max(1800, PET_ANIMATIONS[a].frames * PET_ANIMATIONS[a].interval)
+    playPetAction(a, duration)
+    emotionTimer.current = window.setTimeout(() => setEmotion(null), duration)
+  }
+
+  useEffect(() => {
+    const fn = (event: Event) => {
+      const e = (event as CustomEvent).detail
+      if (isEmotion(e)) express(e)
+    }
+    const action = (event: Event) => {
+      const a = (event as CustomEvent).detail
+      if (isPetAction(a)) {
+        setEmotion(null)
+        playPetAction(a, Math.max(1800, PET_ANIMATIONS[a].frames * PET_ANIMATIONS[a].interval))
+      }
+    }
+    window.addEventListener("capybara:emotion", fn)
+    window.addEventListener("capybara:action", action)
+    return () => {
+      window.removeEventListener("capybara:emotion", fn)
+      window.removeEventListener("capybara:action", action)
+    }
+  }, [])
+
+  const messagesBoxRef = useRef<HTMLDivElement>(null)
   const messageEndRef = useRef<HTMLDivElement>(null)
   const launcherRef = useRef<HTMLButtonElement>(null)
   const petActionTimerRef = useRef<number | null>(null)
@@ -178,19 +485,15 @@ export default function SupportBubbles({
   const speechTimerRef = useRef<number | null>(null)
   const petReturnFrameRef = useRef<number | null>(null)
   const petOffsetRef = useRef({ x: 0, y: 0 })
-  const dragRef = useRef({
-    pointerId: -1,
-    startX: 0,
-    startY: 0,
-    originX: 0,
-    originY: 0,
-    moved: false,
-  })
+  const dragRef = useRef({ pointerId: -1, startX: 0, startY: 0, originX: 0, originY: 0, moved: false })
   const suppressClickRef = useRef(false)
-  const pointerWiggleRef = useRef({ count: 0, startedAt: 0, cooldownUntil: 0,lastX:0,lastDir:0,seen:false })
+  const pointerWiggleRef = useRef({ count: 0, startedAt: 0, cooldownUntil: 0, lastX: 0, lastDir: 0, seen: false })
+  const stickyBottomRef = useRef(true)
 
   useEffect(() => {
-    try { window.localStorage.setItem(PERSONALIZATION_KEY, JSON.stringify(personalization)) } catch {}
+    try {
+      window.localStorage.setItem(PERSONALIZATION_KEY, JSON.stringify(personalization))
+    } catch {}
   }, [personalization])
 
   const updatePetOffset = (next: { x: number; y: number }) => {
@@ -199,9 +502,7 @@ export default function SupportBubbles({
   }
 
   const runPetHome = () => {
-    if (petReturnFrameRef.current !== null) {
-      window.cancelAnimationFrame(petReturnFrameRef.current)
-    }
+    if (petReturnFrameRef.current !== null) window.cancelAnimationFrame(petReturnFrameRef.current)
     const startOffset = petOffsetRef.current
     const distance = Math.hypot(startOffset.x, startOffset.y)
     if (distance < 1) {
@@ -209,24 +510,18 @@ export default function SupportBubbles({
       setPetReturning(false)
       return
     }
-
-    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : Math.min(9600, Math.max(3200, distance * 22))
+    const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 1
+      : Math.min(9600, Math.max(3200, distance * 22))
     const startedAt = performance.now()
     setPetReturning(true)
     setMovement(startOffset.x >= 0 ? "move-left" : "move-right")
-
     const step = (now: number) => {
       const progress = Math.min(1, (now - startedAt) / duration)
-      const eased = progress < 0.5
-        ? 2 * progress * progress
-        : 1 - Math.pow(-2 * progress + 2, 2) / 2
-      updatePetOffset({
-        x: startOffset.x * (1 - eased),
-        y: startOffset.y * (1 - eased),
-      })
-      if (progress < 1) {
-        petReturnFrameRef.current = window.requestAnimationFrame(step)
-      } else {
+      const eased = progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2
+      updatePetOffset({ x: startOffset.x * (1 - eased), y: startOffset.y * (1 - eased) })
+      if (progress < 1) petReturnFrameRef.current = window.requestAnimationFrame(step)
+      else {
         petReturnFrameRef.current = null
         updatePetOffset({ x: 0, y: 0 })
         setPetReturning(false)
@@ -248,157 +543,388 @@ export default function SupportBubbles({
     if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current)
     setSpeechText(text)
     speechTimerRef.current = window.setTimeout(() => {
-      setSpeechText(isDashboard ? "Capybara Assistant" : "Hỗ trợ")
+      setSpeechText(isDashboard ? config().title || "Capybara Assistant" : en ? "Support" : "Hỗ trợ")
       speechTimerRef.current = null
     }, duration)
   }
 
+  // rAF-throttled gaze & zero-drop dizzy reversal detector
   useEffect(() => {
     if (!isDashboard) return
-    // Preserve session conversation across public pages; context changes independently.
-    playPetAction("review", 1100)
-  }, [guide, isDashboard])
+    let rafId = 0
+    let pendingDir: number | null | undefined = undefined
+    let cachedRect: DOMRect | null = null
+    let rectAt = 0
 
-  useEffect(() => {
-    let frame=0
-    const processPointerMove = (event: PointerEvent) => {
-      if (document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches || event.pointerType === "touch" || sending || petAction !== null || hoveringPet || petDragging || petReturning) return
-      const rect = launcherRef.current?.getBoundingClientRect()
-      if (!rect) return
-      const dx=event.clientX-(rect.left+rect.width/2),dy=event.clientY-(rect.top+rect.height*.72)
-      const wiggle=pointerWiggleRef.current,now=Date.now(),step=wiggle.seen?event.clientX-wiggle.lastX:0
-      wiggle.lastX=event.clientX;wiggle.seen=true
-      if(Math.hypot(dx,dy)<210&&now>=wiggle.cooldownUntil&&Math.abs(step)>12){
-        const dir=Math.sign(step)
-        if(now-wiggle.startedAt>1500){wiggle.startedAt=now;wiggle.count=0;wiggle.lastDir=0}
-        if(wiggle.lastDir&&wiggle.lastDir!==dir)wiggle.count++
-        wiggle.lastDir=dir
-        if(wiggle.count>=7){express("dizzy");say("Khoan, chóng mặt rồi nha! 🌀");wiggle.cooldownUntil=now+7000;wiggle.count=0;return}
+    const getLauncherRect = () => {
+      const now = performance.now()
+      if (!cachedRect || now - rectAt > 120) {
+        cachedRect = launcherRef.current?.getBoundingClientRect() || null
+        rectAt = now
       }
-      if (Math.hypot(dx, dy) < 42) {
-        setLookDirection(null)
-        return
-      }
-      setLookDirection(directionFor(dx,dy))
+      return cachedRect
+    }
+
+    const flushGaze = () => {
+      rafId = 0
+      if (pendingDir === undefined) return
+      const dir = pendingDir
+      pendingDir = undefined
+      if (dir === null) return
+      setLookDirection(dir)
       if (lookTimerRef.current !== null) window.clearTimeout(lookTimerRef.current)
       lookTimerRef.current = window.setTimeout(() => {
         setLookDirection(null)
         lookTimerRef.current = null
-      }, 900)
+      }, 1100)
     }
 
-    const handlePointerMove=(event:PointerEvent)=>{if(frame)return;frame=requestAnimationFrame(()=>{frame=0;processPointerMove(event)})}
-    window.addEventListener("pointermove", handlePointerMove, { passive: true })
-    return () => {window.removeEventListener("pointermove", handlePointerMove);cancelAnimationFrame(frame)}
-  }, [hoveringPet, petAction, sending, petDragging, petReturning])
+    const onPointerMove = (event: PointerEvent) => {
+      if (petDragging || petReturning) return
+      const rect = getLauncherRect()
+      if (!rect) return
+      const cx = rect.left + rect.width / 2
+      const cy = rect.top + rect.height / 2
+      const dxC = event.clientX - cx
+      const dyC = event.clientY - cy
+
+      if (Math.hypot(dxC, dyC) <= 180) {
+        const w = pointerWiggleRef.current
+        if (!w.seen) {
+          w.seen = true
+          w.lastX = event.clientX
+        } else {
+          const dx = event.clientX - w.lastX
+          if (Math.abs(dx) >= 12) {
+            const dir = dx > 0 ? 1 : -1
+            const now = Date.now()
+            if (w.lastDir !== 0 && dir !== w.lastDir) {
+              if (now - w.startedAt > 2000) {
+                w.count = 0
+                w.startedAt = now
+              }
+              w.count++
+              if (w.count >= 4 && now > w.cooldownUntil) {
+                w.count = 0
+                w.cooldownUntil = now + 7000
+                const state = interactionRef.current
+                if (!state.busy && !state.dragging && !state.returning && !state.open) {
+                  express("dizzy")
+                  say(en ? "Whoa dizzy! 😵‍💫" : "Chóng mặt quá đi! 😵‍💫")
+                }
+              }
+            }
+            w.lastDir = dir
+            w.lastX = event.clientX
+          }
+        }
+      }
+
+      pendingDir = directionFor(dxC, dyC)
+      if (!rafId) rafId = window.requestAnimationFrame(flushGaze)
+    }
+
+    const onInvalidate = () => { cachedRect = null }
+    window.addEventListener("pointermove", onPointerMove, { passive: true })
+    window.addEventListener("resize", onInvalidate, { passive: true })
+    window.addEventListener("scroll", onInvalidate, { passive: true })
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId)
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("resize", onInvalidate)
+      window.removeEventListener("scroll", onInvalidate)
+    }
+  }, [isDashboard, petDragging, petReturning, en])
 
   useEffect(() => () => {
     if (petActionTimerRef.current !== null) window.clearTimeout(petActionTimerRef.current)
     if (lookTimerRef.current !== null) window.clearTimeout(lookTimerRef.current)
     if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current)
     if (petReturnFrameRef.current !== null) window.cancelAnimationFrame(petReturnFrameRef.current)
-    if(petHoverTimer.current!==null)window.clearTimeout(petHoverTimer.current)
+    if (petHoverTimer.current !== null) window.clearTimeout(petHoverTimer.current)
   }, [])
 
-  useEffect(() => {
-    if (open && isDashboard) {
-      messageEndRef.current?.scrollIntoView({ behavior: "smooth" })
+  // Smart sticky auto-scroll
+  const scrollToBottom = (smooth: boolean) => {
+    const box = messagesBoxRef.current
+    if (box) {
+      box.scrollTo({ top: box.scrollHeight, behavior: smooth ? "smooth" : "auto" })
+    } else {
+      messageEndRef.current?.scrollIntoView({ behavior: smooth ? "smooth" : "auto" })
     }
-  }, [messages, partial, open, isDashboard])
+  }
+
+  useEffect(() => {
+    if (open && isDashboard && stickyBottomRef.current) {
+      const raf = window.requestAnimationFrame(() => scrollToBottom(!partial))
+      return () => window.cancelAnimationFrame(raf)
+    }
+  }, [messages, partial, streamPhase, open, isDashboard])
+
+  useEffect(() => {
+    if (open) {
+      stickyBottomRef.current = true
+      const raf = window.requestAnimationFrame(() => scrollToBottom(false))
+      return () => window.cancelAnimationFrame(raf)
+    }
+  }, [open])
 
   const historyForRequest = useMemo(() => messages.slice(-8), [messages])
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = async (text: string, baseMessages?: AssistantMessage[]) => {
     const clean = text.trim()
     if (!clean || sending || requestRef.current) return
 
+    stickyBottomRef.current = true
+    const historySource = baseMessages ?? messages
     const nextUserMessage: AssistantMessage = { role: "user", content: clean }
-    setMessages(current => [...current, nextUserMessage])
+    setMessages([...historySource, nextUserMessage])
     setInput("")
-    const presetAnswer = getPresetSupportAnswer(clean, guide)
+
+    const presetAnswer = getPresetSupportAnswer(clean, guide, lang)
     if (presetAnswer) {
-      setMessages(current => [
-        ...current,
-        { role: "assistant", content: formatAssistantMarkdown(presetAnswer) },
-      ])
+      setMessages(current => [...current, { role: "assistant", content: formatAssistantMarkdown(presetAnswer) }])
       express("happy")
-      say("Có sẵn đáp án luôn nè ✨")
+      say(en ? "Instant answer ✨" : "Có sẵn đáp án luôn nè ✨")
       return
     }
-    const controller=new AbortController();requestRef.current=controller;setPartial("");setSending(true)
-    let collected="";let replyEmotion:Emotion|null=null
+
+    const controller = new AbortController()
+    const jobId = `job_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+    requestRef.current = controller
+    activeJobIdRef.current = jobId
+    setPartial("")
+    setStreamPhase("connecting")
+    setSending(true)
+
+    const snapshot: ActiveJobSnapshot = {
+      jobId,
+      prompt: clean,
+      partial: "",
+      emotion: null,
+      phase: "connecting",
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      pagePath: location.pathname,
+      mode: "capybara",
+    }
+    saveActiveJob(snapshot)
+
+    let collected = ""
+    let replyEmotion: Emotion | null = null
     try {
       const response = await agent.post<{ reply: string }>(
         "/support-assistant/chat",
         {
+          jobId,
+          sessionId: sessionIdRef.current,
+          lang,
           message: clean,
-          history: historyForRequest,
+          history: historySource.slice(-8),
           pagePath: location.pathname,
           pageTitle: guide.title,
-          personalization,
+          personalization: {
+            profile: personalization.profile,
+            address: personalization.address,
+            responseLength: personalization.responseLength,
+            proactive: personalization.proactive,
+          },
         },
-        {signal:controller.signal,onDelta:(delta)=>{collected+=delta;setPartial(collected)},onEmotion:(e)=>{replyEmotion=e}}
+        {
+          signal: controller.signal,
+          onPhase: phase => {
+            setStreamPhase(phase)
+            snapshot.phase = phase
+            snapshot.updatedAt = Date.now()
+            saveActiveJob(snapshot)
+            broadcastRef.current?.postMessage({ type: "job", snap: snapshot })
+          },
+          onDelta: delta => {
+            collected += delta
+            setStreamPhase("streaming")
+            setPartial(collected)
+            snapshot.phase = "streaming"
+            snapshot.partial = collected
+            snapshot.updatedAt = Date.now()
+            saveActiveJob(snapshot)
+            broadcastRef.current?.postMessage({ type: "job", snap: snapshot })
+          },
+          onEmotion: e => {
+            replyEmotion = e
+            snapshot.emotion = e
+          },
+        },
       )
-      setMessages(current => [
-        ...current,
-        { role: "assistant", content: formatAssistantMarkdown(response.data.reply) },
-      ])
-      express(replyEmotion||"happy")
+      saveActiveJob(null)
+      setMessages(current => [...current, { role: "assistant", content: formatAssistantMarkdown(response.data.reply) }])
+      express(replyEmotion || "happy")
     } catch {
-      if(controller.signal.aborted){if(collected.trim())setMessages(current=>[...current,{role:"assistant",content:collected+"\n\n(Đã dừng)"}]);return}
+      saveActiveJob(null)
+      if (controller.signal.aborted) {
+        if (collected.trim()) {
+          setMessages(current => [...current, { role: "assistant", content: `${collected}\n\n${en ? "(Stopped)" : "(Đã dừng)"}` }])
+        }
+        return
+      }
       setMessages(current => [
         ...current,
         {
           role: "assistant",
           content: formatAssistantMarkdown(
-            (collected.trim()?collected+"\n\n":"")+"### ⚠️ Phản hồi bị gián đoạn\n\nBạn có thể thử lại hoặc liên hệ trực tiếp qua **trang liên hệ** bên dưới.",
+            (collected.trim() ? `${collected}\n\n` : "") +
+              (en
+                ? "### ⚠️ Response interrupted\n\nPlease try again or contact directly via the **contact page**."
+                : "### ⚠️ Phản hồi bị gián đoạn\n\nBạn có thể thử lại hoặc liên hệ trực tiếp qua **trang liên hệ** bên dưới."),
           ),
         },
       ])
       express("offline")
     } finally {
-      requestRef.current=null;setPartial("");setSending(false)
+      requestRef.current = null
+      activeJobIdRef.current = null
+      setPartial("")
+      setStreamPhase("idle")
+      setSending(false)
     }
   }
 
-  const isResting=(sleeping&&!open&&!sending&&!petDragging&&!petReturning&&!petAction&&!hoveringPet)||(emotion==="sleeping"&&petAction==="sleeping"&&!sending&&!petDragging&&!petReturning)
-  useEffect(()=>{asleepRef.current=isResting&&sleeping&&petAction===null;interactionRef.current={busy:sending,dragging:petDragging,returning:petReturning,open,action:petAction}},[isResting,sleeping,petAction,sending,petDragging,petReturning,open])
-  const activeAction=resolveAction({dragging:petDragging,returning:petReturning,movement,busy:sending,streaming:!!partial,action:petAction,hover:hoveringPet,open,sleep:isResting,typing:!!input.trim()})
+  const regenerateLast = () => {
+    if (sending) return
+    const lastUserIdx = [...messages].reverse().findIndex(m => m.role === "user")
+    if (lastUserIdx < 0) return
+    const idx = messages.length - 1 - lastUserIdx
+    const prompt = messages[idx].content
+    const base = messages.slice(0, idx)
+    void sendMessage(prompt, base)
+  }
+
+  const isResting =
+    (sleeping && !open && !sending && !petDragging && !petReturning && !petAction && !hoveringPet) ||
+    (emotion === "sleeping" && petAction === "sleeping" && !sending && !petDragging && !petReturning)
+  useEffect(() => {
+    asleepRef.current = isResting && sleeping && petAction === null
+    interactionRef.current = { busy: sending, dragging: petDragging, returning: petReturning, open, action: petAction }
+  }, [isResting, sleeping, petAction, sending, petDragging, petReturning, open])
+
+  const activeAction = resolveAction({
+    dragging: petDragging,
+    returning: petReturning,
+    movement,
+    busy: sending,
+    streaming: !!partial,
+    action: petAction,
+    hover: hoveringPet,
+    open,
+    sleep: isResting,
+    typing: !!input.trim(),
+  })
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    if(sending){requestRef.current?.abort();return}
+    if (sending) {
+      if (activeJobIdRef.current) stopServerChatJob(activeJobIdRef.current)
+      requestRef.current?.abort()
+      return
+    }
     void sendMessage(input)
   }
 
+  if (personalization.hidden) {
+    return (
+      <button
+        type="button"
+        className={`support-pet__restore ${personalization.position === "bottom-left" ? "support-pet--left" : ""}`}
+        onClick={() => setPersonalization(c => ({ ...c, hidden: false }))}
+        title={en ? "Show Capybara Assistant" : "Hiện Capybara Assistant"}
+      >
+        🦫 {en ? "Assistant" : "Trợ lý"}
+      </button>
+    )
+  }
+
+  const statusText = sending
+    ? partial || streamPhase === "streaming"
+      ? en
+        ? "Replying..."
+        : "Đang trả lời..."
+      : streamPhase === "connecting"
+        ? en
+          ? "Connecting..."
+          : "Đang kết nối..."
+        : en
+          ? "Thinking..."
+          : "Đang suy nghĩ..."
+    : isDashboard
+      ? guide.title
+      : en
+        ? "Contact channels"
+        : "Chọn kênh liên hệ"
+
+  const profiles = en ? PROFILES_EN : PROFILES_VI
+
   return (
     <aside
-      className={`support-pet support-pet--${mode} ${open ? "is-open" : ""} ${className}`.trim()}
+      className={`support-pet support-pet--${mode} ${personalization.position === "bottom-left" ? "support-pet--left" : ""} ${open ? "is-open" : ""} ${expanded ? "is-expanded" : ""} ${className}`.trim()}
       aria-label={isDashboard ? "Capybara Assistant" : "Liên hệ hỗ trợ"}
     >
       {open ? (
         <section className="support-pet__panel" role="dialog" aria-label="Capybara Assistant">
           <header className="support-pet__header">
             <span className="support-pet__avatar">
-              <CapySprite action={sending ? (partial?"talking":"review") : petAction || "waiting"} />
+              <CapySprite action={sending ? (partial ? "talking" : "review") : petAction || "waiting"} speed={personalization.animSpeed} />
             </span>
             <span>
-              <strong>{config().title||"Capybara Assistant"}</strong>
-              <small>{isDashboard ? guide.title : "Chọn kênh liên hệ"}</small>
+              <strong>{config().title || "Capybara Assistant"}</strong>
+              <small>
+                {statusText}
+                {sending ? <AnimatedDots /> : null}
+              </small>
             </span>
             <span className="support-pet__header-actions">
               {isDashboard ? (
-                <button
-                  type="button"
-                  className={settingsOpen ? "is-active" : ""}
-                  onClick={() => setSettingsOpen(current => !current)}
-                  aria-label="Cài đặt cá nhân hóa"
-                  title="Cá nhân hóa trợ lý"
-                >
-                  <SettingOutlined />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={settingsOpen ? "is-active" : ""}
+                    onClick={() => setSettingsOpen(current => !current)}
+                    aria-label={en ? "Personalization settings" : "Cài đặt cá nhân hóa"}
+                    title={en ? "Settings & Appearance" : "Cá nhân hóa & Giao diện"}
+                  >
+                    <SettingOutlined />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded(e => !e)}
+                    aria-label={expanded ? (en ? "Collapse" : "Thu nhỏ") : en ? "Expand" : "Mở rộng"}
+                    title={expanded ? (en ? "Collapse window" : "Thu nhỏ khung chat") : en ? "Expand window" : "Mở rộng khung chat"}
+                  >
+                    {expanded ? <ShrinkOutlined /> : <ExpandAltOutlined />}
+                  </button>
+                </>
               ) : null}
-              <button type="button" disabled={sending} onClick={()=>{setMessages([welcome]);setInput("");setSettingsOpen(false)}} aria-label="Hội thoại mới" title="Hội thoại mới"><ReloadOutlined/></button>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Đóng hỗ trợ">
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  saveActiveJob(null)
+                  setMessages([welcome])
+                  setInput("")
+                  setSettingsOpen(false)
+                }}
+                aria-label="Hội thoại mới"
+                title={en ? "New conversation" : "Hội thoại mới"}
+              >
+                <ReloadOutlined />
+              </button>
+              <button
+                type="button"
+                onClick={() => setPersonalization(c => ({ ...c, hidden: true }))}
+                aria-label={en ? "Hide assistant" : "Ẩn trợ lý"}
+                title={en ? "Hide assistant" : "Ẩn trợ lý"}
+              >
+                <EyeInvisibleOutlined />
+              </button>
+              <button type="button" onClick={() => setOpen(false)} aria-label="Đóng hỗ trợ" title={en ? "Minimize" : "Thu gọn"}>
                 <CloseOutlined />
               </button>
             </span>
@@ -408,11 +934,11 @@ export default function SupportBubbles({
             settingsOpen ? (
               <div className="support-pet__settings">
                 <div className="support-pet__settings-heading">
-                  <strong>Cá nhân hóa trợ lý</strong>
-                  <small>Chọn cách Capybara hướng dẫn bạn.</small>
+                  <strong>{en ? "Assistant Settings" : "Cá nhân hóa trợ lý"}</strong>
+                  <small>{en ? "Customize tone, appearance and pet behavior." : "Chọn phong cách phản hồi, giao diện và thú cưng."}</small>
                 </div>
                 <div className="support-pet__profile-list">
-                  {ASSISTANT_PROFILES.map(profile => (
+                  {profiles.map(profile => (
                     <button
                       type="button"
                       key={profile.value}
@@ -425,13 +951,68 @@ export default function SupportBubbles({
                   ))}
                 </div>
                 <label className="support-pet__setting-field">
-                  <span>Cách xưng hô</span>
+                  <span>{en ? "Language" : "Ngôn ngữ"}</span>
+                  <select
+                    value={personalization.language}
+                    onChange={e => setPersonalization(c => ({ ...c, language: e.target.value as "vi" | "en" }))}
+                  >
+                    <option value="vi">Tiếng Việt</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
+                <label className="support-pet__setting-field">
+                  <span>{en ? "Theme" : "Giao diện"}</span>
+                  <select
+                    value={personalization.themeMode}
+                    onChange={e => setPersonalization(c => ({ ...c, themeMode: e.target.value as "auto" | "dark" | "original" }))}
+                  >
+                    <option value="auto">{en ? "Auto (Follow site)" : "Tự động theo website"}</option>
+                    <option value="dark">{en ? "Dark Mode" : "Chế độ tối"}</option>
+                    <option value="original">{en ? "Light Mode" : "Chế độ sáng"}</option>
+                  </select>
+                </label>
+                <label className="support-pet__setting-field">
+                  <span>{en ? "Pet Size" : "Kích thước Pet"}</span>
+                  <select
+                    value={String(personalization.petScale)}
+                    onChange={e => setPersonalization(c => ({ ...c, petScale: Number(e.target.value) || 1 }))}
+                  >
+                    <option value="0.8">{en ? "Compact" : "Nhỏ gọn"}</option>
+                    <option value="1">{en ? "Standard" : "Tiêu chuẩn"}</option>
+                    <option value="1.25">{en ? "Large" : "Lớn"}</option>
+                  </select>
+                </label>
+                <label className="support-pet__setting-field">
+                  <span>{en ? "Position" : "Vị trí"}</span>
+                  <select
+                    value={personalization.position}
+                    onChange={e => setPersonalization(c => ({ ...c, position: e.target.value as "bottom-right" | "bottom-left" }))}
+                  >
+                    <option value="bottom-right">{en ? "Bottom Right" : "Góc phải"}</option>
+                    <option value="bottom-left">{en ? "Bottom Left" : "Góc trái"}</option>
+                  </select>
+                </label>
+                <label className="support-pet__setting-field">
+                  <span>{en ? "Animation Speed" : "Tốc độ hoạt ảnh"}</span>
+                  <select
+                    value={String(personalization.animSpeed)}
+                    onChange={e => setPersonalization(c => ({ ...c, animSpeed: Number(e.target.value) || 1 }))}
+                  >
+                    <option value="0.75">{en ? "Gentle" : "Nhẹ nhàng"}</option>
+                    <option value="1">{en ? "Normal" : "Cân bằng"}</option>
+                    <option value="1.35">{en ? "Lively" : "Nhanh nhẹn"}</option>
+                  </select>
+                </label>
+                <label className="support-pet__setting-field">
+                  <span>{en ? "Tone" : "Cách xưng hô"}</span>
                   <select
                     value={personalization.address}
-                    onChange={event => setPersonalization(current => ({
-                      ...current,
-                      address: event.target.value as AssistantPersonalization["address"],
-                    }))}
+                    onChange={event =>
+                      setPersonalization(current => ({
+                        ...current,
+                        address: event.target.value as AssistantPersonalization["address"],
+                      }))
+                    }
                   >
                     <option value="minh-ban">Mình – bạn</option>
                     <option value="em-anh-chi">Em – anh/chị</option>
@@ -439,94 +1020,170 @@ export default function SupportBubbles({
                   </select>
                 </label>
                 <label className="support-pet__setting-field">
-                  <span>Độ dài trả lời</span>
+                  <span>{en ? "Reply Length" : "Độ dài trả lời"}</span>
                   <select
                     value={personalization.responseLength}
-                    onChange={event => setPersonalization(current => ({
-                      ...current,
-                      responseLength: event.target.value as AssistantPersonalization["responseLength"],
-                    }))}
+                    onChange={event =>
+                      setPersonalization(current => ({
+                        ...current,
+                        responseLength: event.target.value as AssistantPersonalization["responseLength"],
+                      }))
+                    }
                   >
-                    <option value="short">Ngắn gọn</option>
-                    <option value="balanced">Cân bằng</option>
-                    <option value="detailed">Chi tiết</option>
+                    <option value="short">{en ? "Concise" : "Ngắn gọn"}</option>
+                    <option value="balanced">{en ? "Balanced" : "Cân bằng"}</option>
+                    <option value="detailed">{en ? "Detailed" : "Chi tiết"}</option>
                   </select>
                 </label>
                 <label className="support-pet__setting-toggle">
                   <input
                     type="checkbox"
                     checked={personalization.proactive}
-                    onChange={event => setPersonalization(current => ({
-                      ...current,
-                      proactive: event.target.checked,
-                    }))}
+                    onChange={event =>
+                      setPersonalization(current => ({
+                        ...current,
+                        proactive: event.target.checked,
+                      }))
+                    }
                   />
-                  <span><strong>Chủ động gợi ý</strong><small>Đề xuất bước tiếp theo khi phù hợp.</small></span>
+                  <span>
+                    <strong>{en ? "Proactive suggestions" : "Chủ động gợi ý"}</strong>
+                    <small>{en ? "Suggest helpful next pages when relevant." : "Đề xuất liên kết hữu ích khi phù hợp."}</small>
+                  </span>
                 </label>
                 <button type="button" className="support-pet__settings-done" onClick={() => setSettingsOpen(false)}>
-                  Hoàn tất
+                  {en ? "Done" : "Hoàn tất"}
                 </button>
               </div>
             ) : (
-            <>
-              <div className="support-pet__messages" aria-live="polite">
-                {messages.map((message, index) => (
-                  <div
-                    className={`support-pet__message support-pet__message--${message.role}`}
-                    key={`${message.role}-${index}`}
-                  >
-                    {message.role === "assistant" ? (
-                      <><SupportMarkdown content={message.content} /><button className="capy-copy" type="button" title="Sao chép" aria-label="Sao chép" onClick={()=>void navigator.clipboard?.writeText(message.content).catch(()=>{})}><CopyOutlined/></button></>
-                    ) : (
-                      message.content
-                    )}
-                  </div>
-                ))}
-                {sending ? (
-                  <div className="support-pet__message support-pet__message--assistant support-pet__message--typing">
-                    {partial?<SupportMarkdown content={partial}/>:<><LoadingOutlined /> Đang tìm câu trả lời…</>}
+              <>
+                <div
+                  ref={messagesBoxRef}
+                  className="support-pet__messages"
+                  aria-live="polite"
+                  onScroll={e => {
+                    const el = e.currentTarget
+                    stickyBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+                  }}
+                >
+                  {messages.map((message, index) => (
+                    <div
+                      className={`support-pet__message support-pet__message--${message.role}`}
+                      key={`${message.role}-${index}`}
+                    >
+                      {message.role === "assistant" ? (
+                        <>
+                          <SupportMarkdown content={message.content} />
+                          <div className="capy-msg-actions">
+                            {index === messages.length - 1 && index > 0 && !sending ? (
+                              <button
+                                className="capy-copy"
+                                type="button"
+                                title={en ? "Regenerate reply" : "Tạo lại câu trả lời"}
+                                aria-label={en ? "Regenerate reply" : "Tạo lại câu trả lời"}
+                                onClick={regenerateLast}
+                              >
+                                <RedoOutlined />
+                              </button>
+                            ) : null}
+                            <button
+                              className="capy-copy"
+                              type="button"
+                              title={en ? "Copy" : "Sao chép"}
+                              aria-label={en ? "Copy" : "Sao chép"}
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(message.content).catch(() => {})
+                                setCopiedIdx(index)
+                                window.setTimeout(() => setCopiedIdx(null), 1400)
+                              }}
+                            >
+                              {copiedIdx === index ? <CheckOutlined /> : <CopyOutlined />}
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        message.content
+                      )}
+                    </div>
+                  ))}
+                  {sending ? (
+                    <div className="support-pet__message support-pet__message--assistant support-pet__message--typing">
+                      {partial ? (
+                        <>
+                          <SupportMarkdown content={partial} />
+                          <span className="capy-stream-tail">
+                            <span className="capy-caret" aria-hidden="true" />
+                            <span>{en ? "Replying" : "Đang trả lời"}</span>
+                            <AnimatedDots />
+                          </span>
+                        </>
+                      ) : (
+                        <span className="capy-thinking-pill">
+                          <span className="capy-pulse-dot" aria-hidden="true" />
+                          <span>
+                            {streamPhase === "connecting"
+                              ? en
+                                ? "Connecting"
+                                : "Đang kết nối"
+                              : en
+                                ? "Thinking"
+                                : "Đang suy nghĩ"}
+                          </span>
+                          <AnimatedDots />
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
+                  <div ref={messageEndRef} />
+                </div>
+                {messages.length === 1 ? (
+                  <div className="support-pet__quick-list">
+                    {guide.questions.map(question => (
+                      <button type="button" key={question} onClick={() => void sendMessage(question)}>
+                        {question}
+                      </button>
+                    ))}
                   </div>
                 ) : null}
-                <div ref={messageEndRef} />
-              </div>
-              {messages.length === 1 ? (
-                <div className="support-pet__quick-list">
-                  {guide.questions.map(question => (
-                    <button type="button" key={question} onClick={() => void sendMessage(question)}>
-                      {question}
-                    </button>
-                  ))}
+                <form className="support-pet__composer" onSubmit={handleSubmit}>
+                  <input
+                    value={input}
+                    onChange={event => setInput(event.target.value)}
+                    placeholder={en ? "Ask Capybara..." : "Nhập câu hỏi cho Capybara..."}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!sending && !input.trim()}
+                    aria-label={sending ? (en ? "Stop reply" : "Dừng trả lời") : en ? "Send" : "Gửi"}
+                  >
+                    {sending ? <StopOutlined /> : <SendOutlined />}
+                  </button>
+                </form>
+                <div className="support-pet__handoff">
+                  <a href={supportUrl}>
+                    {en ? "Contact Nguyễn Thế Lợi" : "Liên hệ trực tiếp"}
+                  </a>
+                  <a href={guideYoutubeUrl} target="_blank" rel="noreferrer noopener">
+                    GitHub @lowji194
+                  </a>
                 </div>
-              ) : null}
-              <form className="support-pet__composer" onSubmit={handleSubmit}>
-                <input
-                  value={input}
-                  onChange={event => setInput(event.target.value)}
-                  placeholder="Nhập câu hỏi của bạn…"
-                  maxLength={1000}
-                  disabled={sending}
-                  aria-label="Nội dung cần hỗ trợ"
-                />
-                <button type="submit" disabled={!input.trim() && !sending} aria-label={sending?"Dừng phản hồi":"Gửi câu hỏi"}>
-                  {sending?<StopOutlined/>:<SendOutlined/>}
-                </button>
-              </form>
-              <div className="support-pet__handoff">
-                <span>Cần trao đổi trực tiếp?</span>
-                <a href={zaloUrl} target="_blank" rel="noreferrer">Liên hệ</a>
-                <a href={facebookUrl} target="_blank" rel="noreferrer">GitHub</a>
-              </div>
-            </>
+              </>
             )
           ) : (
-            <nav className="support-pet__contacts" aria-label="Kênh liên hệ hỗ trợ">
-              <a href={zaloUrl} target="_blank" rel="noreferrer">
-                <b>Z</b>
-                <span><strong>Liên hệ TheLoi</strong><small>{supportPhone || "Trang liên hệ"}</small></span>
+            <nav className="support-pet__contacts" aria-label="Kênh hỗ trợ">
+              <a href={supportUrl}>
+                <b>T</b>
+                <span>
+                  <strong>{en ? "Contact TheLoi" : "Liên hệ TheLoi"}</strong>
+                  <small>{supportPhone || (en ? "Contact page" : "Trang liên hệ")}</small>
+                </span>
               </a>
-              <a href={facebookUrl} target="_blank" rel="noreferrer">
+              <a href={guideYoutubeUrl} target="_blank" rel="noreferrer noopener">
                 <GithubOutlined />
-                <span><strong>GitHub</strong><small>Liên hệ TheLoi</small></span>
+                <span>
+                  <strong>GitHub</strong>
+                  <small>@lowji194</small>
+                </span>
               </a>
             </nav>
           )}
@@ -545,12 +1202,23 @@ export default function SupportBubbles({
           }
           const nextOpen = !open
           setOpen(nextOpen)
-          playPetAction(nextOpen ? "wave" : "idle", nextOpen?900:700)
-          say(nextOpen ? "Hỏi đi, tôi biết khá nhiều đó 😎" : "Gọi là có mặt nha!")
+          playPetAction(nextOpen ? "wave" : "idle", nextOpen ? 900 : 700)
+          say(
+            nextOpen
+              ? en
+                ? "Ask me anything! 😎"
+                : "Hỏi đi, mình biết khá nhiều đó 😎"
+              : en
+                ? "Here whenever you need!"
+                : "Gọi là có mặt nha!",
+          )
         }}
         onPointerDown={event => {
           if (!event.isPrimary || event.button !== 0) return
-          if(petHoverTimer.current!==null){clearTimeout(petHoverTimer.current);petHoverTimer.current=null}
+          if (petHoverTimer.current !== null) {
+            clearTimeout(petHoverTimer.current)
+            petHoverTimer.current = null
+          }
           if (petReturnFrameRef.current !== null) {
             window.cancelAnimationFrame(petReturnFrameRef.current)
             petReturnFrameRef.current = null
@@ -573,7 +1241,7 @@ export default function SupportBubbles({
           if (!dragRef.current.moved && Math.hypot(x, y) < 7) return
           dragRef.current.moved = true
           setPetDragging(true)
-          setMovement(x<0?"move-left":"move-right")
+          setMovement(x < 0 ? "move-left" : "move-right")
           const rect = launcherRef.current?.getBoundingClientRect()
           if (rect) {
             const left = rect.left - petOffsetRef.current.x
@@ -583,17 +1251,25 @@ export default function SupportBubbles({
               y: Math.max(-top, Math.min(window.innerHeight - top - rect.height, dragRef.current.originY + y)),
             })
           }
-          if (Math.hypot(x, y) > 70) say("Ê ê, nhẹ tay thôi! 😅", 900)
+          if (Math.hypot(x, y) > 70) say(en ? "Easy there! 😅" : "Ê ê, nhẹ tay thôi! 😅", 900)
         }}
         onPointerUp={event => {
           if (dragRef.current.pointerId !== event.pointerId) return
           if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
           if (dragRef.current.moved) {
             suppressClickRef.current = true
-            window.setTimeout(() => { suppressClickRef.current = false }, 0)
+            window.setTimeout(() => {
+              suppressClickRef.current = false
+            }, 0)
             setPetDragging(false)
             runPetHome()
-            say(["Chạy về chỗ cũ đây! 🏃", "Thả ra là tôi tự chạy về nha 😄", "Bốn chân hoạt động hết công suất! ✨"][Math.floor(Math.random() * 3)])
+            say(
+              en
+                ? "Running back home! 🏃"
+                : ["Chạy về chỗ cũ đây! 🏃", "Thả ra là tôi tự chạy về nha 😄", "Bốn chân hoạt động hết công suất! ✨"][
+                    Math.floor(Math.random() * 3)
+                  ],
+            )
           }
           dragRef.current.pointerId = -1
         }}
@@ -602,20 +1278,42 @@ export default function SupportBubbles({
           setPetDragging(false)
           runPetHome()
         }}
-        onPointerEnter={event => {setHoveringPet(true);if(event.pointerType!=="mouse")return;if(petHoverTimer.current!==null)clearTimeout(petHoverTimer.current);petHoverTimer.current=window.setTimeout(()=>{const state=interactionRef.current;if(!state.busy&&!state.dragging&&!state.returning&&!state.open){express("petted");say("Dễ chịu quá! ♥")}},1400)}}
-        onPointerLeave={() => {setHoveringPet(false);if(petHoverTimer.current!==null){clearTimeout(petHoverTimer.current);petHoverTimer.current=null}}}
+        onPointerEnter={event => {
+          setHoveringPet(true)
+          if (event.pointerType !== "mouse") return
+          if (petHoverTimer.current !== null) clearTimeout(petHoverTimer.current)
+          petHoverTimer.current = window.setTimeout(() => {
+            const state = interactionRef.current
+            if (!state.busy && !state.dragging && !state.returning && !state.open) {
+              express("petted")
+              say(en ? "So cozy! ♥" : "Dễ chịu quá! ♥")
+            }
+          }, 1400)
+        }}
+        onPointerLeave={() => {
+          setHoveringPet(false)
+          if (petHoverTimer.current !== null) {
+            clearTimeout(petHoverTimer.current)
+            petHoverTimer.current = null
+          }
+        }}
         data-pet-action={activeAction}
-        data-pet-emotion={emotion||undefined}
-        data-pet-rest={isResting?"true":undefined}
+        data-pet-emotion={emotion || undefined}
+        data-pet-rest={isResting ? "true" : undefined}
         aria-expanded={open}
         aria-label={isDashboard ? "Mở trợ lý Capybara" : "Mở kênh hỗ trợ"}
       >
         <span className="support-pet__speech" aria-hidden="true">
-          {emotion?EMOTIONS[emotion].symbol+" "+speechText:isResting?"Zz…":speechText}
+          {emotion ? EMOTIONS[emotion].symbol + " " + speechText : isResting ? "Zz…" : speechText}
         </span>
         <CapySprite
           action={activeAction}
-          lookDirection={activeAction!=="idle" || sending || petAction || hoveringPet || petDragging || petReturning || isResting ? null : lookDirection}
+          lookDirection={
+            activeAction !== "idle" || sending || petAction || hoveringPet || petDragging || petReturning || isResting
+              ? null
+              : lookDirection
+          }
+          speed={personalization.animSpeed}
         />
       </button>
     </aside>

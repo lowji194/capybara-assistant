@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install system deps (Python Pillow, PHP CLI, Chrome check)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y php-cli python3-pil
+          which google-chrome || sudo apt-get install -y chromium-browser || true
+      - name: Install npm packages
+        run: npm ci
+      - name: Typecheck & build
+        run: npm run build
+      - name: Run unit, atlas, emotion & browser tests
+        run: |
+          node tests/atlas.cjs
+          php tests/emotion.php
+          if [ -x /usr/bin/google-chrome ]; then
+            node tests/e2e.cjs && node tests/stream.cjs
+          else
+            echo "Chrome binary at /usr/bin/google-chrome not present; browser tests skipped"
+          fi

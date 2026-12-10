@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+- Add Web Worker streaming transport (`src/chatWorker.ts`) with `localStorage` persistence, `BroadcastChannel` tab sync, and server job resume (`/api/assistant/job/:id`, `/api/assistant/stop`).
+- Upgrade `SupportMarkdown.tsx` to render Markdown tables, fenced code blocks with syntax highlighting, and copy buttons cleanly without technical backend jargon in UI copy.
+- Add animated loading/streaming phases (`Đang kết nối...`, `Đang suy nghĩ...`, `Đang trả lời...` + animated dots), sticky auto-scroll, regenerate reply, expand/collapse panel, hide/restore control, and VI/EN bilingual UI.
+- Add Light/Dark/Auto theme syncing with `theloi.io.vn`, plus customizable Pet size, left/right corner position, and animation speed persisted in `localStorage`.
+- Add `requestAnimationFrame` throttling to cursor gaze and speculative prerender guards (`document.prerendering` + `prerenderingchange`).
+- Select `https://claude.autozalo.store/v1/chat/completions` (`claude-haiku-4-5-20251001`) as the single official production gateway after live streaming benchmark vs `gpt.theloi.io.vn`.
+- Deploy production assets to `https://theloi.io.vn/assets/capybara/` across public portfolio pages, `/tools/` (non-embed), and `/cv/` while excluding `/pay/`, `/dev/`, and `/ajx/`.
+- Add GitHub Actions CI workflow (`.github/workflows/ci.yml`) and verify all 70 automated tests plus live end-to-end production browser verification.
+
 ## 0.4.0
 - Extend the atlas with 50 source-derived frames (waking, surprised, dizzy, confused, love, petted, angry, anxious).
 - Preserve the original atlas and all 28 approved v0.3.0 frames pixel-identically.

@@ -1,12 +1,89 @@
-export type SupportGuide={title:string;content:string;questions:string[]}
-const root='https://theloi.io.vn';
-const links={services:'[Dịch vụ]('+root+'/services/)',projects:'[Dự án]('+root+'/projects/)',tools:'[Công cụ]('+root+'/tools/)',contact:'[Liên hệ]('+root+'/contact/)'};
-const answers:Record<string,string>={
- 'Bạn cung cấp dịch vụ gì?':'### Dịch vụ TheLoi\n\n- Thiết kế website và phần mềm theo yêu cầu.\n- Tự động hóa, bot và Chrome Extension.\n- Tích hợp AI, LLM, MCP; triển khai VPS và Docker.\n\nXem '+links.services+'.',
- 'Xem dự án nổi bật':'### Dự án\n\nTempMail Pro, Origin uBlock Pro, HeyZalo, ServerOps MCP và TheLoi DevTools nằm trong danh mục công khai. Xem '+links.projects+'.',
- 'Tôi muốn thuê lập trình viên':'### Trao đổi dự án\n\nBạn có thể mô tả yêu cầu, thời gian và ngân sách dự kiến tại '+links.contact+'. Chi phí cần thống nhất sau khi làm rõ phạm vi.',
- 'Có những công cụ nào?':'### Công cụ\n\nXem danh sách tiện ích đang được cung cấp tại '+links.tools+'.'
-};
-export function getSupportGuide(path:string):SupportGuide{const section=path.split('/').filter(Boolean)[0]||'';const title=({services:'Dịch vụ',projects:'Dự án',products:'Sản phẩm',tools:'Công cụ',about:'Giới thiệu',contact:'Liên hệ',dev:'Developer'} as Record<string,string>)[section]||'TheLoi Dev';return {title,content:'### Xin chào! 🦫\n\nMình là Capybara Assistant, trợ lý của TheLoi Dev. Bạn đang xem **'+title+'**. Mình có thể giới thiệu dịch vụ, dự án, công cụ hoặc hướng dẫn bạn liên hệ.',questions:section==='tools'?['Có những công cụ nào?','Bạn cung cấp dịch vụ gì?']:['Bạn cung cấp dịch vụ gì?','Xem dự án nổi bật','Tôi muốn thuê lập trình viên']}}
-export function getPresetSupportAnswer(text:string,_guide:SupportGuide){const norm=text.trim().toLocaleLowerCase('vi');return Object.entries(answers).find(([k])=>k.toLocaleLowerCase('vi')===norm)?.[1]||null}
+export type SupportGuide = { title: string; content: string; questions: string[] }
 
+const SITE = "https://theloi.io.vn"
+
+const SECTION_VI: Record<string, string> = {
+  services: "Dịch vụ",
+  projects: "Dự án",
+  products: "Sản phẩm",
+  "open-source": "Mã nguồn mở",
+  "case-studies": "Case Studies",
+  labs: "Labs",
+  tools: "Công cụ",
+  about: "Giới thiệu",
+  contact: "Liên hệ",
+  dev: "Không gian DevOS",
+  cv: "Hồ sơ CV",
+}
+
+const SECTION_EN: Record<string, string> = {
+  services: "Services",
+  projects: "Projects",
+  products: "Products",
+  "open-source": "Open Source",
+  "case-studies": "Case Studies",
+  labs: "Labs",
+  tools: "Tools",
+  about: "About",
+  contact: "Contact",
+  dev: "DevOS Workspace",
+  cv: "CV",
+}
+
+const PRESET_VI: Record<string, string> = {
+  "bạn cung cấp dịch vụ gì?":
+    "### Dịch vụ tại TheLoi Studio\n\n- Thiết kế website và phần mềm theo yêu cầu.\n- Tự động hóa quy trình & Bot (Telegram / Zalo).\n- Phát triển Chrome Extension (MV3), tích hợp trợ lý AI & MCP Server.\n- Triển khai VPS, Docker & bảo trì hệ thống.\n\nXem chi tiết tại [Trang Dịch vụ](" + SITE + "/services/).",
+  "xem dự án nổi bật":
+    "### Sản phẩm & Dự án tiêu biểu\n\nHệ sinh thái hiện có **TempMail Pro**, **Origin uBlock Pro**, **HeyZalo**, **AutoZalo**, **ServerOps MCP**, **Shopee Statistics** và **TheLoi DevTools**.\n\nKhám phá đầy đủ tại [Danh mục Dự án](" + SITE + "/projects/) hoặc [Sản phẩm](" + SITE + "/products/).",
+  "tôi muốn trao đổi nhu cầu phần mềm":
+    "### Trao đổi yêu cầu\n\nBạn có thể gửi mô tả mục tiêu, thời gian mong muốn và kênh liên hệ tại [Trang Liên hệ](" + SITE + "/contact/). Chi phí và tiến độ được thống nhất rõ ràng sau khi làm rõ phạm vi.",
+  "có những công cụ nào?":
+    "### Công cụ trực tuyến\n\nBộ **TheLoi DevTools** cung cấp hơn 17 tiện ích xử lý chuỗi, 2FA, OCR, kiểm tra IP và dữ liệu trực tiếp trên trình duyệt tại [Công cụ trực tuyến](" + SITE + "/tools/).",
+}
+
+const PRESET_EN: Record<string, string> = {
+  "what services do you offer?":
+    "### Services at TheLoi Studio\n\n- Custom Websites & Product Landing Pages.\n- Business Software & Custom Applications.\n- Workflow Automation & Messaging Bots.\n- Chrome Extensions (MV3), AI & MCP Server Integrations.\n- Linux VPS, Docker Deployment & Maintenance.\n\nExplore details on [Services](" + SITE + "/services/).",
+  "show featured projects":
+    "### Featured Products & Projects\n\nNotable public projects include **TempMail Pro**, **Origin uBlock Pro**, **HeyZalo**, **AutoZalo**, **ServerOps MCP**, **Shopee Statistics**, and **TheLoi DevTools**.\n\nBrowse everything at [Projects](" + SITE + "/projects/) or [Products](" + SITE + "/products/).",
+  "how can i contact nguyen the loi?":
+    "### Contact TheLoi\n\nShare your goals, timeline, and preferred channel via the [Contact Page](" + SITE + "/contact/) to discuss scope and collaboration.",
+  "what online tools are available?":
+    "### Online Developer Tools\n\n**TheLoi DevTools** offers 17+ browser utilities including 2FA TOTP, text encoding, OCR, and IP lookup at [Tools](" + SITE + "/tools/).",
+}
+
+export function getSupportGuide(path: string, lang: "vi" | "en" = "vi"): SupportGuide {
+  const section = path.split("/").filter(Boolean)[0] || ""
+  if (lang === "en") {
+    const title = SECTION_EN[section] || "TheLoi Studio"
+    return {
+      title,
+      content:
+        "### Hello! 🦫\n\nI'm **Capybara Assistant** at TheLoi Studio. You are viewing **" +
+        title +
+        "**. Ask me about products, services, tools, or how to get in touch.",
+      questions:
+        section === "tools"
+          ? ["What online tools are available?", "What services do you offer?", "Show featured projects"]
+          : ["What services do you offer?", "Show featured projects", "How can I contact Nguyen The Loi?"],
+    }
+  }
+  const title = SECTION_VI[section] || "TheLoi Studio"
+  return {
+    title,
+    content:
+      "### Xin chào! 🦫\n\nMình là **Capybara Assistant**, trợ lý của **TheLoi Studio**. Bạn đang xem **" +
+      title +
+      "**. Hãy hỏi mình về sản phẩm, dự án, dịch vụ, công cụ hoặc cách liên hệ nhé.",
+    questions:
+      section === "tools"
+        ? ["Có những công cụ nào?", "Bạn cung cấp dịch vụ gì?", "Xem dự án nổi bật"]
+        : ["Bạn cung cấp dịch vụ gì?", "Xem dự án nổi bật", "Tôi muốn trao đổi nhu cầu phần mềm"],
+  }
+}
+
+export function getPresetSupportAnswer(text: string, _guide: SupportGuide, lang: "vi" | "en" = "vi"): string | null {
+  const norm = text.trim().toLocaleLowerCase(lang === "en" ? "en" : "vi")
+  const table = lang === "en" ? PRESET_EN : PRESET_VI
+  return table[norm] || null
+}

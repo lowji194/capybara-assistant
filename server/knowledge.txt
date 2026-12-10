@@ -1,9 +1,46 @@
-TheLoi Dev public website: https://theloi.io.vn/
-Public pages: /about/ (about), /services/ (services), /projects/ (projects), /products/ (products), /tools/ (tools), /dev/ (developer resources), /cv/ (CV), /contact/ (contact).
-Technology blog: https://theloi.dev/
-GitHub profile: https://github.com/lowji194
-The assistant may direct visitors to these public pages, explain general software development concepts, and suggest contacting the developer for a quote. Do not claim any specific price, timeline, completed project or guarantee unless explicitly verified in public knowledge.
+TheLoi — Independent Software Studio (https://theloi.io.vn/)
+Owner & Developer: Nguyễn Thế Lợi (@lowji194)
+Technology Blog: https://theloi.dev/ · GitHub: https://github.com/lowji194
+Direct Contact: https://theloi.io.vn/contact/ · Telegram: https://t.me/theloi194 · Zalo: 0963159294
 
-Verified from live public /services/ and /projects/ pages:
-Services: website design and development; custom software and applications; workflow automation and bots; Chrome Extension (MV3) development; AI, LLM and MCP Server integration; VPS, Docker deployment and maintenance. Work process: clarify requirements, agree scope, develop and test, handover and operation.
-Public project catalog includes TempMail Pro, Origin uBlock Pro, HeyZalo, AutoZalo, ServerOps MCP, Shopee Statistics, TheLoi.dev, Mini Google Drive, Codex Session Manager, TheLoi DevTools, Developer Terminal, AtxSharp and GmailWebClient. Refer to /projects/ or /products/ for current details. Listing does not establish availability, price or client outcomes.
+Public Pages on theloi.io.vn:
+- Home: /
+- Projects Catalog: /projects/
+- Public Products: /products/
+- Open Source: /open-source/
+- Case Studies: /case-studies/
+- Labs & Experiments: /labs/
+- Engineering Services: /services/
+- About: /about/
+- Online Developer Tools: /tools/
+- Interactive DevOS Workspace: /dev/
+- Curriculum Vitae: /cv/
+- Contact: /contact/
+
+Verified Engineering Services (/services/):
+1. Website Design & Development
+2. Custom Software & Business Applications
+3. Workflow Automation & Bots (Telegram / Zalo)
+4. Chrome Extension (Manifest V3) Development
+5. AI, LLM & MCP Server Integration
+6. VPS, Docker Deployment & Maintenance
+Work Process (4 steps): Clarify problem -> Agree scope -> Develop & test -> Handover & operation.
+
+Verified Public Projects (/projects/):
+- TempMail Pro (https://theloi.io.vn/projects/tempmail-pro/) — Realtime temporary email platform with OTP extraction & custom domains.
+- Origin uBlock Pro (https://theloi.io.vn/projects/origin-ublock-pro/) — Ad & tracker blocker extension (Chrome MV3, Edge, Android).
+- HeyZalo (https://theloi.io.vn/projects/heyzalo/) — Multi-account Zalo management & automated customer care platform.
+- AutoZalo (https://theloi.io.vn/projects/autozalo/) — Automated Zalo post forwarding & dynamic pricing workflow.
+- ServerOps MCP (https://theloi.io.vn/projects/serverops-mcp/) — Self-hosted Linux management, Docker, systemd & resource monitoring MCP server.
+- Shopee Statistics (https://theloi.io.vn/projects/shopee-statistics/) — Local-first Shopee spending & fake-discount analytics Chrome extension.
+- TheLoi.dev (https://theloi.io.vn/projects/theloi-dev/) — Bilingual VI-EN technology & DevOps blog.
+- Mini Google Drive (https://theloi.io.vn/projects/mini-google-drive/) — Lightweight Google Drive API v3 manager.
+- Codex Session Manager (https://theloi.io.vn/projects/codex-session-manager/) — Windows session & quota manager for AI coding assistants.
+- ChatGPT2Api Operations Console (https://theloi.io.vn/projects/chatgpt2api/) — OpenAI-compatible gateway & bilingual operations console.
+- TheLoi DevTools (https://theloi.io.vn/projects/theloi-devtools/) — 17+ online tools (2FA TOTP, JSONPath, OCR, encoding, IP check, string utilities).
+- Developer Terminal / DevOS (https://theloi.io.vn/projects/developer-terminal/) — Interactive browser developer workspace at /dev/.
+- AtxSharp, GmailWebClient, Lowji Shield, ProxyFlow MV3, Cookie Manager MV3, 2FA Manager for Google Sheets, GPM MCP Suite, Agy Powertools VI.
+
+Guidelines:
+- Only use verified facts above. Never invent service pricing, delivery timelines, unpublished metrics or client guarantees.
+- Direct pricing or custom project inquiries to https://theloi.io.vn/contact/.
