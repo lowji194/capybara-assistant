@@ -1,4 +1,4 @@
-# Capybara Assistant `v0.5.0`
+# Capybara Assistant `v0.5.1`
 
 Interactive pixel-art virtual pet and AI chat assistant deployed in production on **https://theloi.io.vn/**. Preserves the 74-frame original HeyZalo sprite sheet (`0d235a7f...`) and 78-frame extension atlas (`21` animation groups, `16` gaze directions) while adding background Web Worker streaming, cross-page session resume, bilingual VI/EN UI, Markdown tables & syntax-highlighted code blocks, and full Shadow DOM theme integration.
 
@@ -8,7 +8,10 @@ Interactive pixel-art virtual pet and AI chat assistant deployed in production o
 | :---: | :---: | :---: | :---: | :---: |
 | ![Talking](previews/talking.gif) | ![Happy](previews/happy.gif) | ![Petted](previews/petted.gif) | ![Sleeping](previews/sleeping.gif) | ![Dizzy](previews/dizzy.gif) |
 
-## Features (`v0.5.0`)
+## Features (`v0.5.1`)
+
+- **Shared Pet Engine & Full-Body Avatar Sync**: Unified animation timeline (`resolveSpriteRenderState`) drives both the floating Pet renderer and header Avatar renderer in lockstep (matching frame index, sprite atlas, expression, dizzy tilt, and 16-direction cursor gaze) with clean full-body centering inside the `46×50px` header frame.
+- **Clean Independent Scope & Multi-Language Auto-Detection**: Removes all legacy support/sales relics; replies automatically adapt to the user's message language while enforcing prompt injection, safety, coding-scope (`~30` line illustrative snippet), and shared backend quota policies.
 
 - **Preserved Sprite & Pet Engine**: 74 original frames (`1536×2288` lossless WebP) + 78 derived expression frames (`1536×2496`), 21 action groups, 16-direction cursor gaze (`requestAnimationFrame` throttled), idle sleep/wake, hover petting, rapid pointer reversal dizziness, drag-and-return easing, tab-hidden pause, and `prefers-reduced-motion` support.
 - **Background Worker & Cross-Page Continuity**: In-flight streaming runs inside a Blob Web Worker backed by `localStorage`, `BroadcastChannel` tab sync, and `/api/assistant/job/:id` server job recovery so navigating pages or switching tabs never drops an active reply.

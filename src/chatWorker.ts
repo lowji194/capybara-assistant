@@ -46,7 +46,12 @@ self.onmessage = async (ev) => {
       signal: controller.signal,
     });
     if (!res.ok) {
-      self.postMessage({ type: 'error', jobId, error: res.status === 429 ? 'rate_limit' : 'http_' + res.status, partial: reply });
+      let errMsg = res.status === 429 ? 'rate_limit' : 'http_' + res.status;
+      try {
+        const j = await res.json();
+        if (j && typeof j.error === 'string' && j.error.trim()) errMsg = j.error.trim();
+      } catch {}
+      self.postMessage({ type: 'error', jobId, error: errMsg, partial: reply });
       return;
     }
     const ct = res.headers.get('content-type') || '';

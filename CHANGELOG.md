@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+- Synchronize Header Avatar Renderer and Main Pet Renderer onto a single shared Pet Engine timeline (`resolveSpriteRenderState` + unified tick in `SupportBubbles.tsx`), preserving exact animation state, frame index, sprite atlas, dizzy tilt, and look direction across open/close transitions.
+- Fix `.support-pet__avatar` CSS positioning & full-body aspect-ratio scaling (`46×50px`, centered `72×78px` sprite at `0.5` scale) so the full Capybara silhouette is centered without ear/feet clipping on desktop and mobile.
+- Remove all legacy HeyZalo business relics (`SupportMode`, `"landing"`, `"sales"` profile, unused contact shortcuts) while preserving HeyZalo strictly as an ordinary verified project in the public TheLoi catalog.
+- Sync `1500`-char prompt validation, auto-language decoupling (`adapter.ts`), server error propagation (`chatWorker.ts`), optional `👍`/`👎` feedback telemetry, and automated avatar sync E2E assertions.
+
 ## 0.5.0
 - Add Web Worker streaming transport (`src/chatWorker.ts`) with `localStorage` persistence, `BroadcastChannel` tab sync, and server job resume (`/api/assistant/job/:id`, `/api/assistant/stop`).
 - Upgrade `SupportMarkdown.tsx` to render Markdown tables, fenced code blocks with syntax highlighting, and copy buttons cleanly without technical backend jargon in UI copy.

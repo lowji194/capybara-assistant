@@ -44,7 +44,7 @@ export function mount() {
   shadow.append(css, container)
   document.body.append(host)
   const root = createRoot(container)
-  root.render(<SupportBubbles mode="dashboard" />)
+  root.render(<SupportBubbles />)
   mounted = host
   return () => {
     root.unmount()

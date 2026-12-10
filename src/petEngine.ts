@@ -80,4 +80,11 @@ export function resolveAction(s:{dragging:boolean;returning:boolean;movement:Pet
  if(s.sleep)return 'sleeping'
  return 'idle'
 }
+export function resolveSpriteRenderState(action:PetAction,frameIndex:number,lookDirection:number|null=null,paused=false){
+ const lookIndex=lookDirection===null||!Number.isFinite(lookDirection)?null:((Math.trunc(lookDirection)%16)+16)%16
+ const {row,col}=spriteFrame(action,frameIndex,lookIndex,paused)
+ const atlas=spriteAtlas(action,lookIndex,paused)
+ const tiltDeg=action==='dizzy'?`${[0,3,5,2,0,-3,-5,-2][col]??0}deg`:undefined
+ return {action,atlas,row,col,tiltDeg,lookIndex}
+}
 export function isEmotion(s:unknown):s is Emotion{return typeof s==='string'&&Object.prototype.hasOwnProperty.call(EMOTIONS,s)}

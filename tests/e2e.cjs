@@ -29,6 +29,16 @@ let server,chrome,ws;const check=(x,s)=>{if(!x)throw Error(s);console.log('PASS 
  check(await ev(q('.support-pet__sprite')+".style.backgroundPosition.includes('-702px')||"+q('.support-pet__sprite')+".style.backgroundPosition.includes('-780px')"),'16-direction gaze frame');
  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...rect});await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...rect});await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...rect});await sleep(250);
  check(await ev("!!"+q('.support-pet__panel')),'actual click opens chatbot');
+ const avatarBox=await ev("(()=>{const a="+q('.support-pet__avatar')+".getBoundingClientRect(),s="+q('.support-pet__avatar .support-pet__sprite')+".getBoundingClientRect();return {ax:a.left+a.width/2,ay:a.top+a.height/2,sx:s.left+s.width/2,sy:s.top+s.height/2,leftPad:s.left-a.left,rightPad:a.right-s.right,topPad:s.top-a.top,bottomPad:a.bottom-s.bottom,ratio:s.width/s.height};})()");
+ check(Math.abs(avatarBox.ax-avatarBox.sx)<=2&&Math.abs(avatarBox.ay-avatarBox.sy)<=2&&avatarBox.leftPad>=1.5&&avatarBox.rightPad>=1.5&&avatarBox.topPad>=1.5&&avatarBox.bottomPad>=1.5&&Math.abs(avatarBox.ratio-(192/208))<0.02,'header avatar full-body centered and unclipped');
+ for(const emo of ['love','dizzy','sleeping']){
+  await ev("window.dispatchEvent(new CustomEvent('capybara:emotion',{detail:"+JSON.stringify(emo)+"}))");await sleep(160);
+  const sync1=await ev("(()=>{const h="+q('.support-pet__avatar .support-pet__sprite')+".dataset,m="+q('.support-pet__launcher .support-pet__sprite')+".dataset;return h.spriteAction===m.spriteAction&&h.spriteAtlas===m.spriteAtlas&&h.spriteRow===m.spriteRow&&h.spriteCol===m.spriteCol})()");
+  await sleep(260);
+  const sync2=await ev("(()=>{const h="+q('.support-pet__avatar .support-pet__sprite')+".dataset,m="+q('.support-pet__launcher .support-pet__sprite')+".dataset;return h.spriteAction===m.spriteAction&&h.spriteAtlas===m.spriteAtlas&&h.spriteRow===m.spriteRow&&h.spriteCol===m.spriteCol})()");
+  check(sync1&&sync2,'shared pet engine syncs header avatar & main pet on '+emo);
+ }
+ check(await ev(q('.support-pet__composer input')+".maxLength===1500"),'composer enforces 1500-char limit');
  await ev(q('.support-pet__quick-list button')+".click()");await sleep(150);
  check(await ev(sh+".textContent.includes('Thiết kế website')"),'local answer and Markdown');
  await ev(q('.support-pet__header-actions button')+".click()");await sleep(100);

@@ -54,9 +54,8 @@ const safeUrl = (raw: string | undefined, fallback: string) => {
 export function useAppSettings() {
   const c = config()
   return {
-    supportUrl: safeUrl(c.contactUrl, "https://theloi.io.vn/contact/"),
-    supportPhone: "",
-    guideYoutubeUrl: safeUrl(c.githubUrl, "https://github.com/lowji194"),
+    contactUrl: safeUrl(c.contactUrl, "https://theloi.io.vn/contact/"),
+    githubUrl: safeUrl(c.githubUrl, "https://github.com/lowji194"),
   }
 }
 
@@ -235,7 +234,6 @@ export default {
           jobId: input.jobId,
           sessionId: input.sessionId,
           messages: bounded,
-          lang: input.lang,
           pagePath: input.pagePath,
           pageTitle: input.pageTitle,
           personalization: input.personalization,
