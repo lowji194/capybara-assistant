@@ -155,7 +155,7 @@ export default function SupportBubbles({
   const [petOffset, setPetOffset] = useState({ x: 0, y: 0 })
   const [petDragging, setPetDragging] = useState(false)
   const [petReturning, setPetReturning] = useState(false)
-  const [speechText, setSpeechText] = useState(isDashboard ? "TheLoi AI · Capybara" : "Hỗ trợ")
+  const [speechText, setSpeechText] = useState(isDashboard ? "Capybara Assistant" : "Hỗ trợ")
   const [messages, setMessages] = useState<AssistantMessage[]>([
     {
       role: "assistant",
@@ -239,7 +239,7 @@ export default function SupportBubbles({
     if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current)
     setSpeechText(text)
     speechTimerRef.current = window.setTimeout(() => {
-      setSpeechText(isDashboard ? "TheLoi AI · Capybara" : "Hỗ trợ")
+      setSpeechText(isDashboard ? "Capybara Assistant" : "Hỗ trợ")
       speechTimerRef.current = null
     }, duration)
   }
@@ -363,7 +363,7 @@ export default function SupportBubbles({
   return (
     <aside
       className={`support-pet support-pet--${mode} ${open ? "is-open" : ""} ${className}`.trim()}
-      aria-label={isDashboard ? "TheLoi AI · Capybara" : "Liên hệ hỗ trợ"}
+      aria-label={isDashboard ? "Capybara Assistant" : "Liên hệ hỗ trợ"}
     >
       {open ? (
         <section className="support-pet__panel">
@@ -372,7 +372,7 @@ export default function SupportBubbles({
               <CapySprite action={sending ? "working" : petAction || "waiting"} />
             </span>
             <span>
-              <strong>{isDashboard ? "TheLoi AI · Capybara" : "Hỗ trợ TheLoi"}</strong>
+              <strong>{isDashboard ? "Capybara Assistant" : "Hỗ trợ TheLoi"}</strong>
               <small>{isDashboard ? guide.title : "Chọn kênh liên hệ"}</small>
             </span>
             <span className="support-pet__header-actions">

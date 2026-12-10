@@ -1,4 +1,4 @@
-# Mini Pet Engine — Capybara
+# Capybara Assistant
 Standalone adaptation of the HeyZalo support widget for TheLoi Dev. Preserves original Capybara sprite byte-for-byte, original React animation table, Markdown renderer and interaction logic. No redrawn assets. No HeyZalo backend, authentication, database, or secrets are included.
 ## Run
 `npm ci` then `npm run dev` (local demo). Open the URL printed by Vite. Append `?theme=original` for the original light theme.
